@@ -1,0 +1,4 @@
+# One ticker per line; blank lines and # comments are ignored
+NVDA
+JPM
+XOM

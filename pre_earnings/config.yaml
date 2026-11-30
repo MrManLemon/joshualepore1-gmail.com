@@ -1,0 +1,113 @@
+# ---------------------------------------------------------------------------
+# Pre-earnings stock score configuration
+# All values here override the defaults in core/config.py. Delete a key to
+# fall back to its default.
+# ---------------------------------------------------------------------------
+
+# Relative weights. They are re-normalized over whichever factors returned
+# data, so they do not have to sum to 1.
+weights:
+  earnings_history: 0.125
+  stock_trend: 0.125
+  market_trend: 0.125
+  news_sentiment: 0.125
+  valuation: 0.125
+  rsi: 0.125
+  peer_earnings: 0.125
+  forward_outlook: 0.125
+
+thresholds:
+  buy: 65    # composite >= 65          -> BUY
+  hold: 45   # 45 <= composite < 65     -> HOLD, below 45 -> AVOID
+
+# If fewer factors than this have data, the recommendation becomes
+# "INSUFFICIENT DATA" instead of BUY/HOLD/AVOID.
+min_factors: 4
+
+earnings_date:
+  warn_days: 3   # warn when the next report is fewer than this many days away
+
+factors:
+  earnings_history:
+    quarters: 8
+    neutral_beat_rate: 0.70     # S&P 500 long-run beat rate is ~70-75%
+    neutral_surprise_pct: 3.0   # typical median surprise; above = bullish
+    surprise_scale: 8.0
+    reaction_scale: 4.0         # % move that maps to ~88/12
+    surprise_clip_pct: 50       # cap per-quarter surprise (tiny EPS bases explode)
+
+  stock_trend:
+    slope_lookback: 20          # days used to measure the 50-day SMA slope
+
+  market_trend:
+    vix_neutral: 18
+    vix_scale: 6
+
+  news_sentiment:
+    lookback_days: 14
+    half_life_days: 3           # a headline 3 days old counts half as much
+    model: vader                # vader (fast, default) | finbert (needs transformers+torch)
+    include_summary: false      # also score the article summary
+    max_headlines: 100
+    sentiment_scale: 0.35       # weighted mean sentiment that maps to ~88/12
+    shrinkage_n: 3              # pull toward 50 when there are few headlines
+
+  valuation:
+    history_years: 5
+    pe_scale: 0.35              # 35% cheaper than reference -> ~68
+    negative_eps_score: 40      # sub-score used when trailing EPS <= 0
+    range_weight_strength: 30   # 52-wk low -> 50+30, 52-wk high -> 50-30
+
+  rsi:
+    period: 14
+    oversold: 30
+    overbought: 70
+    mode: contrarian            # contrarian: oversold=bullish | momentum: inverted
+
+  peer_earnings:
+    max_peers: 5
+    season_days: 75             # peers' reports within this many days count
+    overrides: {}
+      # NVDA: [AMD, AVGO, QCOM, INTC, MU]
+
+  forward_outlook:
+    guidance_lookback_days: 45
+
+# yfinance sector name -> SPDR sector ETF
+sector_etfs:
+  Technology: XLK
+  Financial Services: XLF
+  Healthcare: XLV
+  Energy: XLE
+  Industrials: XLI
+  Consumer Cyclical: XLY
+  Consumer Defensive: XLP
+  Utilities: XLU
+  Basic Materials: XLB
+  Real Estate: XLRE
+  Communication Services: XLC
+
+data:
+  cache_dir: .cache
+  earnings_dates_limit: 60      # yfinance rows of earnings history (max 100)
+  use_alphavantage_for_peers: false   # AV free tier = 25 calls/day; keep for main tickers
+  ttl_hours:
+    prices: 12
+    info: 24
+    earnings: 24
+    estimates: 12
+    news_recent: 3
+    peers: 168
+    alphavantage: 168
+    calendar: 12
+
+output:
+  results_dir: results
+
+backtest:
+  tickers_file: backtest_tickers.txt
+  days_before: 5                # score at the close N trading days before the report
+  start_date: "2016-01-01"
+  min_train_years: 2            # walk-forward: first test year needs this many years of history
+  bootstrap_samples: 2000
+  benchmark: SPY

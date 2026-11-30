@@ -1,0 +1,37 @@
+# 25 tickers across 11 sectors
+# Technology
+AAPL
+MSFT
+NVDA
+# Financials
+JPM
+BAC
+GS
+# Healthcare
+JNJ
+UNH
+PFE
+# Energy
+XOM
+CVX
+# Industrials
+CAT
+HON
+UNP
+# Consumer discretionary
+HD
+NKE
+MCD
+# Consumer staples
+PG
+KO
+WMT
+# Utilities
+NEE
+DUK
+# Materials
+LIN
+# Communication services
+VZ
+# Real estate
+PLD

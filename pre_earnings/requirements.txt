@@ -1,0 +1,13 @@
+# Tested with Python 3.12 / 3.13. Avoid 3.14 (numba/vectorbt).
+pandas>=2.2
+numpy>=1.26
+yfinance>=0.2.54
+requests>=2.31
+python-dotenv>=1.0
+PyYAML>=6.0
+rich>=13.7
+vaderSentiment>=3.3.2
+pytest>=8.0
+# Optional, for news_sentiment.model: finbert (large download):
+# transformers>=4.40
+# torch>=2.2
