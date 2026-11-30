@@ -66,6 +66,18 @@ def test_next_earnings_unconfirmed_range():
     assert any("UNCONFIRMED" in w for w in earnings_warnings(ne, TODAY, 3))
 
 
+def test_confirmed_flag_of_past_report_is_not_reused():
+    """Real case (NVDA, Nov 2026): the quote still points at the report that just happened
+    with isEarningsDateEstimate=False; the next date only exists in the earnings table."""
+    past = int(pd.Timestamp("2024-06-20 16:00", tz="America/New_York").timestamp())
+    info = {"AAA": {"earningsTimestamp": past, "isEarningsDateEstimate": False}}
+    table = pd.DataFrame({"ts": [pd.Timestamp("2024-08-28 16:00"), pd.Timestamp("2024-06-20 16:00")],
+                          "eps_est": [1.0, 0.9], "eps_act": [float("nan"), 1.0]})
+    ne = next_earnings(make_ctx(FakeYF(info=info, earnings={"AAA": table})), "AAA")
+    assert ne.date == pd.Timestamp("2024-08-28") and ne.timing == "AMC"
+    assert not ne.confirmed
+
+
 def test_next_earnings_missing():
     ne = next_earnings(make_ctx(FakeYF()), "AAA")
     assert ne.date is None

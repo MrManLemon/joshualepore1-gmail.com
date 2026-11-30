@@ -39,15 +39,19 @@ def next_earnings(ctx, symbol: str) -> NextEarnings:
 
     # 1) Yahoo quote info
     info = ctx.info(symbol)
+    info_has_future = False
     for k in ("earningsTimestamp", "earningsTimestampStart"):
         ts = _from_unix(info.get(k)) if info.get(k) else None
         if ts is not None and ts.normalize() >= today:
             cands.append((ts, "yahoo-info"))
+            info_has_future = True
             break
     s, e = _from_unix(info.get("earningsTimestampStart")), _from_unix(info.get("earningsTimestampEnd"))
     if s is not None and e is not None and e.normalize() != s.normalize() and e.normalize() >= today:
         range_given = True
-    if "isEarningsDateEstimate" in info:
+    # Yahoo's isEarningsDateEstimate describes the date in the quote. Right after a report
+    # that date is the PAST report, so the flag says nothing about the next one.
+    if info_has_future and "isEarningsDateEstimate" in info:
         estimate_flag = bool(info.get("isEarningsDateEstimate"))
 
     # 2) Yahoo calendar
