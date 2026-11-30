@@ -1,0 +1,13 @@
+# Python 3.12 (do NOT use 3.14: numba / vectorbt have no wheels for it yet).
+# These pins were installed and tested together; the full test suite passes on them.
+numpy==2.5.5
+pandas==3.1.1
+scipy==1.18.1
+numba==0.68.1
+llvmlite==0.50.0
+vectorbt==1.2.2
+yfinance==1.8.0
+pandas-datareader==0.11.1
+plotly==7.2.0
+typer==0.29.3
+pytest==9.2.0
