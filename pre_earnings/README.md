@@ -1,6 +1,6 @@
 # Pre-Earnings Stock Score
 
-Scores a stock 0–100 before its next earnings report and gives a BUY / HOLD / AVOID recommendation, based on 8 factors. It also includes a strict point-in-time backtest.
+Scores a stock 0–100 before its next earnings report and gives a BUY / HOLD / AVOID recommendation, based on 9 factors. It also includes a strict point-in-time backtest.
 
 > **Informational and educational only. Not financial advice.** Free data sources are unofficial and can be wrong, stale or missing.
 
@@ -56,7 +56,7 @@ Writes `results/dashboard.html`; open it in any browser. It includes each stock'
 ### Scoring
 
 - Each factor returns a sub-score from 0 to 100, where 50 is neutral.
-- The composite is the weighted average. Weights are set in `config.yaml` (default 12.5% each).
+- The composite is the weighted average. Weights are set in `config.yaml` (relative; default 1.0 each = equal weight, 1/9 each).
 - If a factor has no data, it is **dropped and the remaining weights are re-normalized**. The output flags which factors were dropped.
 - If fewer than `min_factors` (default 4) have data, the result is `INSUFFICIENT DATA`.
 - Default thresholds: ≥65 BUY, 45–64.99 HOLD, <45 AVOID (configurable).
@@ -75,8 +75,11 @@ Every factor has the same interface: `get_data(ticker, as_of_date)` and `score(d
 | 6 | `rsi` | Prices | 14-day Wilder RSI. Contrarian by default (<30 bullish, >70 bearish); `mode: momentum` inverts it | ✅ full |
 | 7 | `peer_earnings` | Peers: config override → Finnhub → Yahoo industry | Surprise %, beat rate and post-report move of peers that reported in the last 75 days | ✅ (uses today's peer list) |
 | 8 | `forward_outlook` | yfinance estimates | Expected EPS and revenue growth for the current quarter and year, 30-day up/down revisions, 30- and 90-day consensus drift, guidance keywords in headlines | ❌ current-only, excluded |
+| 9 | `options_flow` | yfinance option chains | Put/call volume and open-interest ratios, ~10% OTM put-vs-call IV skew, unusual strikes (volume ≥ 1.5× open interest). Also shows the move options price through the report (ATM straddle) vs the average past post-report move | ❌ snapshot-only, excluded |
 
 Scoring choices worth knowing:
+
+- **Options flow is a positioning read, not trade-level flow.** Free option chains give each contract's volume, open interest and implied volatility, but not sweeps, blocks or whether a trade was a buy or a sell, so heavy call volume can be call selling. Stocks whose options traded fewer than 200 contracts drop the factor.
 
 - **Earnings timing.**
   - A report before the open or during market hours makes the report date the reaction day.
@@ -129,7 +132,7 @@ Point-in-time scores are cached in `results/backtest_events_*.pkl`; use `--resco
 - no trading costs;
 - events that share dates are correlated, so the effective sample is smaller than the event count.
 
-The backtest validates 7 factors (one of them partial), **not** the full live 8-factor score.
+The backtest validates 7 factors (one of them partial), **not** the full live 9-factor score.
 
 ## Layout
 
