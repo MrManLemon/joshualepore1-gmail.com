@@ -1,0 +1,515 @@
+<title>Pre-Earnings Stock Score</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one 1100px column - header, summary strip, model settings, scored watchlist (expandable rows), backtest verdict. */
+:root {
+  --bg: #F3F5F8; --surface: #FFFFFF; --sunken: #EBEFF4; --ink: #15202B; --muted: #5A6979; --line: #D9E0E8;
+  --accent: #2457C5; --accent-soft: #E2EAFA;
+  --buy: #1C7A52; --buy-soft: #DCF1E6; --hold: #94650F; --hold-soft: #F6ECD3; --avoid: #B4392A; --avoid-soft: #F8E1DC;
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --r: 8px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0D131A; --surface: #141C25; --sunken: #101820; --ink: #E5ECF3; --muted: #93A3B4; --line: #25313E;
+    --accent: #7EA6F4; --accent-soft: #1B2943;
+    --buy: #52C690; --buy-soft: #12301F; --hold: #E2B456; --hold-soft: #362A10; --avoid: #F2866E; --avoid-soft: #3A1B15;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0D131A; --surface: #141C25; --sunken: #101820; --ink: #E5ECF3; --muted: #93A3B4; --line: #25313E;
+  --accent: #7EA6F4; --accent-soft: #1B2943;
+  --buy: #52C690; --buy-soft: #12301F; --hold: #E2B456; --hold-soft: #362A10; --avoid: #F2866E; --avoid-soft: #3A1B15;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 1100px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.2rem; font-weight: 600; }
+p { margin: 0; }
+.num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.eyebrow { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Header */
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 24px; }
+header .meta { color: var(--muted); font-size: 0.9rem; }
+.disclaimer { font-size: 0.82rem; color: var(--muted); border-left: 3px solid var(--line); padding-left: 10px; max-width: 46ch; }
+
+/* Summary strip */
+.summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stat .big { font-size: 1.6rem; font-weight: 600; }
+.stat.buy .big { color: var(--buy); } .stat.hold .big { color: var(--hold); } .stat.avoid .big { color: var(--avoid); }
+.stat .small { font-size: 0.82rem; color: var(--muted); }
+.stat a { color: var(--accent); }
+@media (max-width: 720px) { .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Settings */
+details.settings { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+details.settings > summary { cursor: pointer; padding: 14px 16px; display: flex; justify-content: space-between; gap: 12px; align-items: center; list-style: none; }
+details.settings > summary::-webkit-details-marker { display: none; }
+details.settings > summary .chev { transition: transform .15s; color: var(--muted); }
+details.settings[open] > summary .chev { transform: rotate(90deg); }
+.settings-body { border-top: 1px solid var(--line); padding: 16px; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 24px; }
+@media (max-width: 820px) { .settings-body { grid-template-columns: minmax(0, 1fr); } }
+.weights { display: flex; flex-direction: column; gap: 6px; }
+.wrow { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr) 3.4rem; gap: 10px; align-items: center; }
+.wrow label { font-size: 0.9rem; }
+.wrow .eff { text-align: right; font-size: 0.85rem; }
+.wrow.off label, .wrow.off .eff { color: var(--muted); }
+.wrow .note { grid-column: 1 / -1; font-size: 0.78rem; color: var(--muted); margin-top: -4px; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.side { display: flex; flex-direction: column; gap: 16px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.inline input[type=number] { width: 4.5rem; }
+input[type=number], select { background: var(--sunken); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.btn { background: var(--sunken); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { background: transparent; border: 0; padding: 6px 12px; cursor: pointer; }
+.seg button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.seg button + button { border-left: 1px solid var(--line); }
+
+/* Watchlist */
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px 16px; justify-content: space-between; align-items: center; }
+.list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.25fr) 6.2rem minmax(0, 1.2fr) 8.5rem; gap: 14px; align-items: center; padding: 10px 16px; }
+.head { background: var(--sunken); border-bottom: 1px solid var(--line); }
+.head span { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; }
+.row { border-bottom: 1px solid var(--line); cursor: pointer; }
+.row:hover { background: var(--sunken); }
+.row:last-of-type { border-bottom: 0; }
+.tick { display: flex; flex-direction: column; min-width: 0; }
+.tick b { font-family: var(--font-data); font-size: 1rem; }
+.tick span { font-size: 0.8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scorecell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.scorecell .num { width: 2.6rem; text-align: right; font-weight: 500; }
+.bar { position: relative; flex: 1; height: 8px; background: var(--sunken); border-radius: 4px; min-width: 40px; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+.bar .tk { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--muted); opacity: .55; }
+.pill { display: inline-block; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; padding: 3px 9px; border-radius: 999px; text-align: center; white-space: nowrap; }
+.pill.BUY { background: var(--buy-soft); color: var(--buy); }
+.pill.HOLD { background: var(--hold-soft); color: var(--hold); }
+.pill.AVOID { background: var(--avoid-soft); color: var(--avoid); }
+.pill.NA { background: var(--sunken); color: var(--muted); }
+.fill-BUY { background: var(--buy); } .fill-HOLD { background: var(--hold); } .fill-AVOID { background: var(--avoid); } .fill-NA { background: var(--muted); }
+.earn { display: flex; flex-direction: column; min-width: 0; font-size: 0.88rem; }
+.earn .when { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.badge { font-size: 0.7rem; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); }
+.badge.warn { border-color: var(--hold); color: var(--hold); }
+.badge.soon { border-color: var(--avoid); color: var(--avoid); }
+.spark { width: 100%; height: 34px; display: block; }
+.spark .ln { fill: none; stroke-width: 1.5; }
+.spark.up .ln { stroke: var(--buy); } .spark.dn .ln { stroke: var(--avoid); }
+.spark.up .ar { fill: var(--buy); opacity: .12; } .spark.dn .ar { fill: var(--avoid); opacity: .12; }
+.spark.up .dot { fill: var(--buy); } .spark.dn .dot { fill: var(--avoid); }
+.sparkwrap { display: flex; flex-direction: column; gap: 0; font-size: 0.75rem; color: var(--muted); }
+
+.detail { background: var(--sunken); border-bottom: 1px solid var(--line); padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.ftable { display: flex; flex-direction: column; gap: 2px; }
+.frow { display: grid; grid-template-columns: 9.5rem 9rem 4rem 3.6rem minmax(0, 1fr); gap: 12px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 0.88rem; }
+.frow:last-child { border-bottom: 0; }
+.frow.hd { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; }
+.frow .expl { min-width: 0; }
+.frow.dropped { color: var(--muted); }
+.warns { display: flex; flex-direction: column; gap: 4px; font-size: 0.86rem; color: var(--hold); }
+
+@media (max-width: 760px) {
+  .head { display: none; }
+  .cols { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "t p" "s s" "e k"; row-gap: 8px; }
+  .cols > .c-t { grid-area: t; } .cols > .c-p { grid-area: p; } .cols > .c-s { grid-area: s; }
+  .cols > .c-e { grid-area: e; } .cols > .c-k { grid-area: k; width: 7rem; }
+  .frow { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 2px; }
+  .frow .c-bar { display: none; }
+  .frow .expl { grid-column: 1 / -1; color: var(--muted); }
+  .frow.hd { display: none; }
+}
+
+/* Backtest */
+.bt { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 20px; display: flex; flex-direction: column; gap: 18px; }
+.verdict { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.verdict > div { background: var(--sunken); border-radius: 6px; padding: 12px; min-width: 0; }
+.verdict .big { font-size: 1.35rem; font-weight: 600; }
+@media (max-width: 720px) { .verdict { grid-template-columns: minmax(0, 1fr); } }
+.prose { max-width: 70ch; display: flex; flex-direction: column; gap: 10px; }
+.chart { width: 100%; max-width: 720px; height: auto; display: block; }
+.chart text { fill: var(--ink); font-family: var(--font-ui); font-size: 12px; }
+.chart .lbl-muted { fill: var(--muted); }
+.chart .noise { fill: var(--sunken); }
+.chart .axis { stroke: var(--muted); stroke-width: 1; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .pos { fill: var(--buy); } .chart .neg { fill: var(--avoid); } .chart .comp { fill: var(--accent); }
+.scroll { overflow-x: auto; }
+table.bk { border-collapse: collapse; width: 100%; font-size: 0.88rem; min-width: 520px; }
+table.bk th, table.bk td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+table.bk th:first-child, table.bk td:first-child { text-align: left; }
+table.bk th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; }
+table.bk tr.sep td { border-top: 2px solid var(--line); }
+footer { font-size: 0.85rem; color: var(--muted); display: flex; flex-direction: column; gap: 6px; max-width: 75ch; }
+footer code { font-family: var(--font-data); background: var(--sunken); padding: 1px 5px; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <div class="eyebrow">Pre-earnings watchlist</div>
+      <h1>Pre-Earnings Stock Score</h1>
+      <p class="meta" id="meta"></p>
+    </div>
+    <p class="disclaimer">Informational only, not financial advice. Built on free data that can be wrong or stale. The backtest below found no reliable edge.</p>
+  </header>
+
+  <section class="summary" id="summary" aria-label="Summary"></section>
+
+  <details class="settings" id="settings">
+    <summary><span><b>Model settings</b> <span class="muted" id="settingsHint">· equal weights, BUY ≥ 65, AVOID &lt; 45</span></span><span class="chev" aria-hidden="true">▶</span></summary>
+    <div class="settings-body">
+      <div>
+        <div class="eyebrow" style="margin-bottom:8px">Factor weights</div>
+        <div class="weights" id="weights"></div>
+      </div>
+      <div class="side">
+        <div class="field">
+          <span class="eyebrow">Thresholds</span>
+          <div class="inline"><label for="thBuy">BUY at or above</label><input type="number" id="thBuy" min="0" max="100" step="1"></div>
+          <div class="inline"><label for="thHold">AVOID below</label><input type="number" id="thHold" min="0" max="100" step="1"></div>
+        </div>
+        <div class="field">
+          <span class="eyebrow">RSI scoring</span>
+          <div class="seg" role="group" aria-label="RSI mode">
+            <button type="button" id="rsiContra">Contrarian</button><button type="button" id="rsiMomo">Momentum</button>
+          </div>
+          <div class="inline"><label for="rsiLo">Oversold</label><input type="number" id="rsiLo" min="1" max="98"><label for="rsiHi">Overbought</label><input type="number" id="rsiHi" min="2" max="99"></div>
+          <p class="muted" style="font-size:.8rem">Contrarian: oversold is bullish. Momentum: the reverse.</p>
+        </div>
+        <div><button class="btn" type="button" id="reset">Reset to config defaults</button></div>
+      </div>
+    </div>
+  </details>
+
+  <section aria-labelledby="wlTitle" style="display:flex;flex-direction:column;gap:12px">
+    <div class="toolbar">
+      <h2 id="wlTitle">Watchlist</h2>
+      <div class="inline">
+        <div class="seg" role="group" aria-label="Filter by recommendation" id="filters"></div>
+        <label for="sort" class="muted">Sort</label>
+        <select id="sort">
+          <option value="score">Score</option>
+          <option value="days">Days to earnings</option>
+          <option value="ticker">Ticker</option>
+        </select>
+      </div>
+    </div>
+    <div class="list" id="list"></div>
+    <p class="muted" style="font-size:.82rem">Select a row to see each factor's score, weight, contribution and explanation. Thin marks on the score bar show the AVOID and BUY thresholds.</p>
+  </section>
+
+  <section class="bt" id="backtest" aria-labelledby="btTitle"></section>
+
+  <footer>
+    <p><b>Updating.</b> The scores here are a snapshot. Ask Claude to rescore or add tickers, or run <code>python make_dashboard.py NVDA AMD …</code> on your own machine and open <code>results/dashboard.html</code>.</p>
+    <p>Changing weights, thresholds or RSI mode above recalculates instantly from the saved factor scores. Factors with no data are dropped and the remaining weights are re-normalized, exactly as in <code>score.py</code>.</p>
+  </footer>
+</div>
+
+<script>
+const DATA = /*__DATA__*/null;
+
+const FACTORS = [
+  ["earnings_history", "Earnings history"], ["stock_trend", "Stock trend"], ["market_trend", "Market trend"],
+  ["news_sentiment", "News sentiment"], ["valuation", "Valuation"], ["rsi", "RSI"],
+  ["peer_earnings", "Peer earnings"], ["forward_outlook", "Forward outlook"],
+];
+const NAME = Object.fromEntries(FACTORS);
+const CFG = DATA.config;
+const STORE_KEY = "pes-settings-v1";
+
+function defaults() {
+  const base = Math.max(...Object.values(CFG.weights)) || 1;
+  return {
+    w: Object.fromEntries(FACTORS.map(([k]) => [k, (CFG.weights[k] || 0) / base])),
+    buy: CFG.thresholds.buy, hold: CFG.thresholds.hold,
+    rsiMode: CFG.rsi.mode || "contrarian", rsiLo: CFG.rsi.oversold, rsiHi: CFG.rsi.overbought,
+  };
+}
+let S = defaults();
+try { const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); if (saved && saved.w) S = { ...S, ...saved }; } catch (e) {}
+function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} }
+let filter = "ALL", sortBy = "score";
+const open = new Set();
+
+// ---- model (mirrors factors/rsi.py and core/composite.py) ----
+function rsiToScore(r, lo, hi, mode) {
+  let s;
+  if (r <= lo) s = 70 + 30 * (lo - r) / lo;
+  else if (r >= hi) s = 30 - 30 * (r - hi) / (100 - hi);
+  else s = 70 - 40 * (r - lo) / (hi - lo);
+  s = Math.max(0, Math.min(100, s));
+  return mode === "momentum" ? 100 - s : s;
+}
+function factorView(st, key) {
+  const f = st.factors[key] || { score: null, expl: "No data" };
+  if (key === "rsi" && st.rsi != null && S.rsiLo < S.rsiHi) {
+    const sc = rsiToScore(st.rsi, S.rsiLo, S.rsiHi, S.rsiMode);
+    const zone = st.rsi <= S.rsiLo ? "oversold" : st.rsi >= S.rsiHi ? "overbought" : "neutral zone";
+    return { score: sc, expl: `RSI(14) = ${st.rsi.toFixed(1)} (${zone}; ${S.rsiMode} scoring, bands ${S.rsiLo}/${S.rsiHi})` };
+  }
+  return f;
+}
+function evaluate(st) {
+  const rows = FACTORS.map(([k, name]) => ({ key: k, name, w: S.w[k] || 0, ...factorView(st, k) }));
+  const avail = rows.filter(r => r.score != null && r.w > 0);
+  const tw = avail.reduce((a, r) => a + r.w, 0);
+  let score = null;
+  rows.forEach(r => {
+    r.eff = (r.score != null && r.w > 0 && tw > 0) ? r.w / tw : 0;
+    r.contrib = r.eff * (r.score || 0);
+  });
+  if (avail.length) score = rows.reduce((a, r) => a + r.contrib, 0);
+  let rec = score == null ? "NA" : score >= S.buy ? "BUY" : score >= S.hold ? "HOLD" : "AVOID";
+  if (score != null && avail.length < CFG.min_factors) rec = "NA";
+  const warns = [];
+  if (st.days != null && st.days < CFG.warn_days) warns.push(`Earnings in ${st.days} day(s), under ${CFG.warn_days} days`);
+  if (st.next && !st.confirmed) warns.push("Earnings date unconfirmed" + (st.notes && st.notes.length ? ` (${st.notes.join("; ")})` : ""));
+  if (!st.next) warns.push("Next earnings date unknown");
+  const dropped = rows.filter(r => r.w > 0 && r.score == null).map(r => r.name);
+  return { rows, score, rec, warns, dropped, used: avail.length };
+}
+
+// ---- rendering helpers ----
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const recLabel = r => r === "NA" ? "N/A" : r;
+function sparkSVG(vals) {
+  if (!vals || vals.length < 2) return "";
+  const W = 120, H = 34, p = 3;
+  const lo = Math.min(...vals), hi = Math.max(...vals), rg = hi - lo || 1;
+  const pts = vals.map((v, i) => [p + i * (W - 2 * p) / (vals.length - 1), H - p - (v - lo) / rg * (H - 2 * p)]);
+  const line = pts.map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" ");
+  const area = `${p},${H - p} ${line} ${(W - p).toFixed(1)},${H - p}`;
+  const up = vals[vals.length - 1] >= vals[0];
+  const last = pts[pts.length - 1];
+  return `<svg class="spark ${up ? "up" : "dn"}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <polygon class="ar" points="${area}"></polygon><polyline class="ln" points="${line}" vector-effect="non-scaling-stroke"></polyline>
+    <circle class="dot" cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.2"></circle></svg>`;
+}
+function scoreBar(score, rec, small) {
+  const w = score == null ? 0 : Math.max(0, Math.min(100, score));
+  return `<div class="bar" ${small ? 'style="height:6px"' : ""}><i class="fill-${rec}" style="width:${w}%"></i>
+    <span class="tk" style="left:${S.hold}%"></span><span class="tk" style="left:${S.buy}%"></span></div>`;
+}
+function fmtDate(d) {
+  if (!d) return "Unknown";
+  const dt = new Date(d + "T12:00:00");
+  return dt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+// ---- views ----
+function renderMeta() {
+  document.getElementById("meta").textContent =
+    `${DATA.stocks.length} stocks · market data as of ${fmtDate(DATA.as_of)} · generated ${DATA.generated}`;
+}
+function renderWeights() {
+  const box = document.getElementById("weights");
+  box.innerHTML = FACTORS.map(([k, name]) => {
+    const noData = DATA.stocks.every(st => st.factors[k] == null || st.factors[k].score == null);
+    return `<div class="wrow" data-k="${k}">
+      <label for="w-${k}">${name}</label>
+      <input type="range" id="w-${k}" min="0" max="3" step="0.25" value="${S.w[k]}">
+      <span class="eff num" id="eff-${k}"></span>
+      ${noData ? `<span class="note">No data in this snapshot (needs Alpaca or Finnhub keys), so it is dropped from every score.</span>` : ""}
+    </div>`;
+  }).join("");
+  box.querySelectorAll("input[type=range]").forEach(inp => inp.addEventListener("input", e => {
+    S.w[e.target.id.slice(2)] = parseFloat(e.target.value); save(); renderAll(false);
+  }));
+}
+function renderWeightLabels() {
+  // Effective share among factors that have data for at least one stock.
+  const has = k => DATA.stocks.some(st => st.factors[k] && st.factors[k].score != null);
+  const tw = FACTORS.reduce((a, [k]) => a + (has(k) ? S.w[k] : 0), 0);
+  FACTORS.forEach(([k]) => {
+    const pct = has(k) && tw > 0 ? S.w[k] / tw * 100 : 0;
+    document.getElementById("eff-" + k).textContent = pct.toFixed(1) + "%";
+    document.querySelector(`.wrow[data-k="${k}"]`).classList.toggle("off", !has(k) || S.w[k] === 0);
+  });
+  const eq = FACTORS.every(([k]) => S.w[k] === S.w.earnings_history);
+  document.getElementById("settingsHint").textContent =
+    `· ${eq ? "equal weights" : "custom weights"}, BUY ≥ ${S.buy}, AVOID < ${S.hold}, RSI ${S.rsiMode}`;
+}
+function syncControls() {
+  document.getElementById("thBuy").value = S.buy;
+  document.getElementById("thHold").value = S.hold;
+  document.getElementById("rsiLo").value = S.rsiLo;
+  document.getElementById("rsiHi").value = S.rsiHi;
+  document.getElementById("rsiContra").setAttribute("aria-pressed", S.rsiMode === "contrarian");
+  document.getElementById("rsiMomo").setAttribute("aria-pressed", S.rsiMode === "momentum");
+  FACTORS.forEach(([k]) => { const el = document.getElementById("w-" + k); if (el) el.value = S.w[k]; });
+}
+function renderSummary(evs) {
+  const c = { BUY: 0, HOLD: 0, AVOID: 0, NA: 0 };
+  evs.forEach(e => c[e.ev.rec]++);
+  const next = evs.filter(e => e.st.days != null).sort((a, b) => a.st.days - b.st.days)[0];
+  const bt = DATA.backtest;
+  const comp = bt ? bt.signals.find(s => s.signal === "composite") : null;
+  document.getElementById("summary").innerHTML = `
+    <div class="stat buy"><span class="eyebrow">BUY</span><span class="big num">${c.BUY}</span><span class="small">score ≥ ${S.buy}</span></div>
+    <div class="stat hold"><span class="eyebrow">HOLD</span><span class="big num">${c.HOLD}</span><span class="small">${S.hold}–${S.buy}</span></div>
+    <div class="stat avoid"><span class="eyebrow">AVOID</span><span class="big num">${c.AVOID}</span><span class="small">score &lt; ${S.hold}${c.NA ? ` · ${c.NA} N/A` : ""}</span></div>
+    <div class="stat"><span class="eyebrow">Next report</span><span class="big num">${next ? esc(next.st.ticker) : "–"}</span>
+      <span class="small">${next ? `${fmtDate(next.st.next)} · in ${next.st.days} days` : ""}${comp ? ` · <a href="#backtest">backtest edge: none</a>` : ""}</span></div>`;
+}
+function renderFilters(evs) {
+  const counts = { ALL: evs.length, BUY: 0, HOLD: 0, AVOID: 0 };
+  evs.forEach(e => { if (counts[e.ev.rec] != null) counts[e.ev.rec]++; });
+  document.getElementById("filters").innerHTML = ["ALL", "BUY", "HOLD", "AVOID"].map(f =>
+    `<button type="button" data-f="${f}" aria-pressed="${filter === f}">${f === "ALL" ? "All" : f} <span class="num muted">${counts[f]}</span></button>`).join("");
+  document.querySelectorAll("#filters button").forEach(b => b.addEventListener("click", () => { filter = b.dataset.f; renderAll(false); }));
+}
+function detailHTML(st, ev) {
+  const rows = ev.rows.map(r => r.score == null || r.w === 0
+    ? `<div class="frow dropped"><span>${r.name}</span><span class="c-bar"></span><span class="num">–</span><span class="num">${r.w === 0 ? "off" : "dropped"}</span><span class="expl">${esc(r.expl)}</span></div>`
+    : `<div class="frow"><span>${r.name}</span><span class="c-bar">${scoreBar(r.score, r.score >= 60 ? "BUY" : r.score < 40 ? "AVOID" : "HOLD", true)}</span>
+       <span class="num">${r.score.toFixed(0)} <span class="muted">→ ${r.contrib.toFixed(1)}</span></span><span class="num">${(r.eff * 100).toFixed(1)}%</span><span class="expl">${esc(r.expl)}</span></div>`).join("");
+  return `<div class="detail" id="d-${st.ticker}">
+    <div class="ftable"><div class="frow hd"><span>Factor</span><span class="c-bar">Sub-score</span><span>Score → pts</span><span>Weight</span><span>Explanation</span></div>${rows}</div>
+    <div class="inline" style="justify-content:space-between">
+      <span><b>Composite ${ev.score == null ? "N/A" : ev.score.toFixed(1)}</b> <span class="muted">from ${ev.used} of 8 factors · last close ${st.price != null ? "$" + st.price.toFixed(2) : "n/a"}${st.rsi != null ? " · RSI " + st.rsi.toFixed(1) : ""}</span></span>
+      <span class="pill ${ev.rec}">${recLabel(ev.rec)}</span>
+    </div>
+    ${ev.warns.length || ev.dropped.length ? `<div class="warns">${ev.warns.map(w => `<span>⚠ ${esc(w)}</span>`).join("")}${ev.dropped.length ? `<span class="muted">Dropped, weights re-normalized: ${esc(ev.dropped.join(", "))}</span>` : ""}</div>` : ""}
+  </div>`;
+}
+function renderList(evs) {
+  let items = evs.filter(e => filter === "ALL" || e.ev.rec === filter);
+  items.sort((a, b) => sortBy === "ticker" ? a.st.ticker.localeCompare(b.st.ticker)
+    : sortBy === "days" ? (a.st.days ?? 9999) - (b.st.days ?? 9999)
+    : (b.ev.score ?? -1) - (a.ev.score ?? -1));
+  const head = `<div class="cols head" aria-hidden="true"><span>Stock</span><span>Score</span><span>Signal</span><span>Next earnings</span><span>6-month price</span></div>`;
+  const rows = items.map(({ st, ev }) => {
+    const soon = st.days != null && st.days < CFG.warn_days;
+    const chg = st.spark && st.spark.length > 1 ? (st.spark[st.spark.length - 1] / st.spark[0] - 1) * 100 : null;
+    const isOpen = open.has(st.ticker);
+    return `<div class="cols row" role="button" tabindex="0" aria-expanded="${isOpen}" aria-controls="d-${st.ticker}" data-t="${esc(st.ticker)}">
+      <div class="tick c-t"><b>${esc(st.ticker)}</b><span>${esc(st.name)}${st.sector ? " · " + esc(st.sector) : ""}</span></div>
+      <div class="scorecell c-s"><span class="num">${ev.score == null ? "–" : ev.score.toFixed(1)}</span>${scoreBar(ev.score, ev.rec)}</div>
+      <div class="c-p"><span class="pill ${ev.rec}">${recLabel(ev.rec)}</span></div>
+      <div class="earn c-e"><span class="when"><span>${fmtDate(st.next)}</span>${st.days != null ? `<span class="num muted">${st.days}d</span>` : ""}</span>
+        <span class="when">${soon ? `<span class="badge soon">under ${CFG.warn_days} days</span>` : ""}${st.next ? (st.confirmed ? `<span class="badge">confirmed</span>` : `<span class="badge warn">unconfirmed</span>`) : ""}${st.timing && st.timing !== "UNKNOWN" ? `<span class="badge">${st.timing === "AMC" ? "after close" : st.timing === "BMO" ? "before open" : "during hours"}</span>` : ""}</span></div>
+      <div class="sparkwrap c-k">${sparkSVG(st.spark)}<span class="num">${chg == null ? "" : (chg >= 0 ? "+" : "") + chg.toFixed(1) + "%"}</span></div>
+    </div>${isOpen ? detailHTML(st, ev) : ""}`;
+  }).join("");
+  const list = document.getElementById("list");
+  list.innerHTML = head + (rows || `<div class="cols"><span class="muted">No stocks in this group with the current settings.</span></div>`);
+  list.querySelectorAll(".row").forEach(r => {
+    const toggle = () => { const t = r.dataset.t; open.has(t) ? open.delete(t) : open.add(t); renderAll(false); document.querySelector(`.row[data-t="${t}"]`)?.focus(); };
+    r.addEventListener("click", toggle);
+    r.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  });
+}
+function renderBacktest() {
+  const bt = DATA.backtest, el = document.getElementById("backtest");
+  if (!bt) { el.innerHTML = `<h2 id="btTitle">Backtest</h2><p class="muted">No backtest results found. Run <code>python backtest.py</code>, then rebuild this page.</p>`; return; }
+  const comp = bt.signals.find(s => s.signal === "composite");
+  const facs = bt.signals.filter(s => s.signal !== "composite");
+  const noise = 2 / Math.sqrt(bt.n_oos);
+  const buy = bt.buckets.find(b => b.bucket === "BUY"), avoid = bt.buckets.find(b => b.bucket === "AVOID");
+  const sgn = v => (v >= 0 ? "+" : "") + v.toFixed(2);
+
+  // IC chart
+  const rows = [...facs.map(s => ({ name: NAME[s.signal] || s.signal, ic: s.IC_5d, t: s.t_5d, comp: false })),
+                { name: "Composite (equal)", ic: comp.IC_5d, t: comp.t_5d, comp: true }];
+  const W = 640, L = 150, R = 590, top = 26, rh = 30, H = top + rows.length * rh + 26, lim = 0.1;
+  const x = v => L + (Math.max(-lim, Math.min(lim, v)) + lim) / (2 * lim) * (R - L);
+  let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Out-of-sample rank correlation (IC) of each factor with 5-day excess return">`;
+  svg += `<rect class="noise" x="${x(-noise)}" y="${top - 6}" width="${x(noise) - x(-noise)}" height="${rows.length * rh + 4}"></rect>`;
+  [-0.1, -0.05, 0, 0.05, 0.1].forEach(v => {
+    svg += `<line class="${v === 0 ? "axis" : "grid"}" x1="${x(v)}" x2="${x(v)}" y1="${top - 6}" y2="${top + rows.length * rh - 2}"></line>`;
+    svg += `<text class="lbl-muted" x="${x(v)}" y="${H - 6}" text-anchor="middle">${v === 0 ? "0" : v.toFixed(2)}</text>`;
+  });
+  svg += `<text class="lbl-muted" x="${x(0)}" y="14" text-anchor="middle">shaded = within random noise (±${noise.toFixed(3)})</text>`;
+  rows.forEach((r, i) => {
+    const y = top + i * rh, x0 = x(0), x1 = x(r.ic);
+    svg += `<text x="${L - 10}" y="${y + 15}" text-anchor="end" ${r.comp ? 'font-weight="600"' : ""}>${esc(r.name)}</text>`;
+    svg += `<rect class="${r.comp ? "comp" : r.ic >= 0 ? "pos" : "neg"}" x="${Math.min(x0, x1)}" y="${y + 4}" width="${Math.max(1.5, Math.abs(x1 - x0))}" height="${rh - 12}" rx="2"></rect>`;
+    const tx = r.ic >= 0 ? Math.max(x1, x0) + 6 : Math.min(x1, x0) - 6;
+    svg += `<text class="lbl-muted" x="${tx}" y="${y + 15}" text-anchor="${r.ic >= 0 ? "start" : "end"}">${(r.ic >= 0 ? "+" : "") + r.ic.toFixed(3)} (t ${r.t.toFixed(1)})</text>`;
+  });
+  svg += `</svg>`;
+
+  const tr = b => `<tr><td>${esc(b.bucket)}</td><td class="num">${b.n}</td><td class="num">${b["mean_%"] == null ? "" : sgn(b["mean_%"]) + "%"}</td><td class="num">${b["median_%"] == null ? "" : sgn(b["median_%"]) + "%"}</td><td class="num">${b.pct_up == null ? "" : b.pct_up.toFixed(0) + "%"}</td><td class="num">${b.ci95_lo == null ? "" : sgn(b.ci95_lo) + " to " + sgn(b.ci95_hi)}</td></tr>`;
+  const recs = bt.buckets.filter(b => ["BUY", "HOLD", "AVOID"].includes(b.bucket));
+  const qs = bt.buckets.filter(b => b.bucket.startsWith("Q"));
+  const all = bt.buckets.find(b => b.bucket === "ALL");
+
+  el.innerHTML = `
+    <div><div class="eyebrow">Backtest · ${bt.tickers} stocks · ${bt.n_events.toLocaleString()} past reports</div>
+      <h2 id="btTitle">Does the score predict anything?</h2></div>
+    <div class="verdict">
+      <div><span class="eyebrow">Composite IC, unseen years</span><div class="big num">${sgn(comp.IC_5d)}</div><span class="muted" style="font-size:.85rem">t = ${comp.t_5d.toFixed(2)}; |t| above 2 would be meaningful</span></div>
+      <div><span class="eyebrow">BUY bucket, 5-day</span><div class="big num">${sgn(buy["mean_%"])}%</div><span class="muted" style="font-size:.85rem">${buy.pct_up.toFixed(0)}% went up vs ${all.pct_up.toFixed(0)}% of all reports</span></div>
+      <div><span class="eyebrow">AVOID bucket, 5-day</span><div class="big num">${sgn(avoid["mean_%"])}%</div><span class="muted" style="font-size:.85rem">did better than BUY, n = ${avoid.n}</span></div>
+    </div>
+    <div class="prose">
+      <p><b>No reliable edge.</b> Each past report was scored 5 trading days before it using only data available then, and returns were measured against SPY. Over ${bt.n_oos} out-of-sample reports (${bt.years[0]}–${bt.years[1]}), no factor and no weighting separated winners from losers beyond chance.</p>
+      <p>Treat BUY / HOLD / AVOID as a summary of the setup going into the report, not a forecast. News sentiment was not available for the backtest, and analyst estimates (forward outlook) cannot be tested on free data.</p>
+    </div>
+    <div>
+      <div class="eyebrow" style="margin-bottom:6px">Rank correlation with 5-day excess return, by factor</div>
+      ${svg}
+    </div>
+    <div>
+      <div class="eyebrow" style="margin-bottom:6px">5-day excess return by bucket (out of sample, equal weights)</div>
+      <div class="scroll"><table class="bk">
+        <thead><tr><th>Bucket</th><th>Reports</th><th>Mean</th><th>Median</th><th>Went up</th><th>95% range of mean</th></tr></thead>
+        <tbody>${recs.map(tr).join("")}<tr class="sep"><td colspan="6" class="muted" style="text-align:left;font-size:.78rem">By score quintile (Q1 lowest)</td></tr>${qs.map(tr).join("")}<tr class="sep"></tr>${tr(all)}</tbody>
+      </table></div>
+    </div>`;
+}
+
+function renderAll(full) {
+  if (full) renderWeights();
+  syncControls();
+  renderWeightLabels();
+  const evs = DATA.stocks.map(st => ({ st, ev: evaluate(st) }));
+  renderSummary(evs);
+  renderFilters(evs);
+  renderList(evs);
+}
+
+// ---- controls ----
+function bindControls() {
+  const num = (id, key, lo, hi) => document.getElementById(id).addEventListener("change", e => {
+    let v = parseFloat(e.target.value);
+    if (isNaN(v)) v = S[key];
+    S[key] = Math.max(lo, Math.min(hi, v));
+    if (key === "hold" && S.hold > S.buy) S.hold = S.buy;
+    if (key === "buy" && S.buy < S.hold) S.buy = S.hold;
+    if (key === "rsiLo" && S.rsiLo >= S.rsiHi) S.rsiLo = S.rsiHi - 1;
+    if (key === "rsiHi" && S.rsiHi <= S.rsiLo) S.rsiHi = S.rsiLo + 1;
+    save(); renderAll(false);
+  });
+  num("thBuy", "buy", 0, 100); num("thHold", "hold", 0, 100); num("rsiLo", "rsiLo", 1, 98); num("rsiHi", "rsiHi", 2, 99);
+  document.getElementById("rsiContra").addEventListener("click", () => { S.rsiMode = "contrarian"; save(); renderAll(false); });
+  document.getElementById("rsiMomo").addEventListener("click", () => { S.rsiMode = "momentum"; save(); renderAll(false); });
+  document.getElementById("reset").addEventListener("click", () => { S = defaults(); save(); renderAll(true); });
+  document.getElementById("sort").addEventListener("change", e => { sortBy = e.target.value; renderAll(false); });
+}
+
+renderMeta();
+bindControls();
+renderBacktest();
+renderAll(true);
+</script>

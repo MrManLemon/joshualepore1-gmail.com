@@ -34,6 +34,15 @@ python backtest.py                         # 25 tickers in backtest_tickers.txt
 python backtest.py AAPL JPM XOM --start 2018-01-01 --days-before 5
 ```
 
+### Interactive dashboard
+
+```powershell
+python make_dashboard.py                 # tickers.txt + backtest_tickers.txt
+python make_dashboard.py NVDA AMD JPM    # or any tickers
+```
+
+Writes `results/dashboard.html`; open it in any browser. It includes each stock's factor breakdown, next earnings date and 6-month price line, plus the latest backtest verdict. Weight sliders, thresholds and RSI mode recalculate the scores instantly on the page.
+
 ### What `score.py` outputs
 
 - A table with each factor's sub-score, effective weight, contribution and a one-line explanation.
