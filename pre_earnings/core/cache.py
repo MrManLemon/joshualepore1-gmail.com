@@ -9,6 +9,7 @@ import hashlib
 import logging
 import os
 import pickle
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -50,7 +51,7 @@ class DiskCache:
         if value is not None and self.enabled:
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = path.with_suffix(".tmp")
+                tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")  # unique per writer
                 with open(tmp, "wb") as fh:
                     pickle.dump(value, fh)
                 os.replace(tmp, path)

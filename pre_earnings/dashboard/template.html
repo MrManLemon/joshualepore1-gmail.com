@@ -159,6 +159,16 @@ table.bk th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.07
 table.bk tr.sep td { border-top: 2px solid var(--line); }
 footer { font-size: 0.85rem; color: var(--muted); display: flex; flex-direction: column; gap: 6px; max-width: 75ch; }
 footer code { font-family: var(--font-data); background: var(--sunken); padding: 1px 5px; border-radius: 4px; }
+.searchbar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.search { position: relative; flex: 1 1 320px; min-width: 0; }
+.search input { width: 100%; font-size: 1rem; padding: 11px 14px 11px 38px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); }
+.search input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; stroke: var(--muted); fill: none; stroke-width: 2; }
+.miss { padding: 18px 16px; display: flex; flex-direction: column; gap: 10px; }
+.miss .ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.miss code { font-family: var(--font-data); background: var(--sunken); border: 1px solid var(--line); padding: 6px 10px; border-radius: 6px; }
+.more { padding: 12px 16px; display: flex; justify-content: center; border-top: 1px solid var(--line); }
+.loading { padding: 24px 16px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
@@ -201,32 +211,44 @@ footer code { font-family: var(--font-data); background: var(--sunken); padding:
   </details>
 
   <section aria-labelledby="wlTitle" style="display:flex;flex-direction:column;gap:12px">
+    <h2 id="wlTitle">Stocks</h2>
+    <div class="searchbar">
+      <div class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+        <input type="search" id="q" placeholder="Search by ticker or company, e.g. AMD or Costco" autocomplete="off" spellcheck="false" aria-label="Search stocks">
+      </div>
+      <div class="seg" role="group" aria-label="Which stocks" id="scope">
+        <button type="button" data-s="watch">My watchlist</button><button type="button" data-s="all">All stocks</button>
+      </div>
+    </div>
     <div class="toolbar">
-      <h2 id="wlTitle">Watchlist</h2>
+      <span class="muted" id="countLine" style="font-size:.88rem"></span>
       <div class="inline">
         <div class="seg" role="group" aria-label="Filter by recommendation" id="filters"></div>
         <label for="sort" class="muted">Sort</label>
         <select id="sort">
           <option value="score">Score</option>
-          <option value="days">Days to earnings</option>
+          <option value="days">Next report soonest</option>
+          <option value="mcap">Market cap</option>
           <option value="ticker">Ticker</option>
         </select>
       </div>
     </div>
-    <div class="list" id="list"></div>
+    <div class="list" id="list"><div class="loading">Loading scores…</div></div>
     <p class="muted" style="font-size:.82rem">Select a row to see each factor's score, weight, contribution and explanation. Thin marks on the score bar show the AVOID and BUY thresholds.</p>
   </section>
 
   <section class="bt" id="backtest" aria-labelledby="btTitle"></section>
 
   <footer>
-    <p><b>Updating.</b> The scores here are a snapshot. Ask Claude to rescore or add tickers, or run <code>python make_dashboard.py NVDA AMD …</code> on your own machine and open <code>results/dashboard.html</code>.</p>
+    <p><b>Updating.</b> The scores here are a snapshot of the largest US stocks plus your watchlist. Ask Claude to rescore or add tickers, or run <code>python make_dashboard.py --universe 600</code> on your own machine and open <code>results/dashboard.html</code>.</p>
     <p>Changing weights, thresholds or RSI mode above recalculates instantly from the saved factor scores. Factors with no data are dropped and the remaining weights are re-normalized, exactly as in <code>score.py</code>.</p>
   </footer>
 </div>
 
 <script>
-const DATA = /*__DATA__*/null;
+let DATA = /*__DATA__*/null;
+let CFG = null;
 
 const FACTORS = [
   ["earnings_history", "Earnings history"], ["stock_trend", "Stock trend"], ["market_trend", "Market trend"],
@@ -234,8 +256,8 @@ const FACTORS = [
   ["peer_earnings", "Peer earnings"], ["forward_outlook", "Forward outlook"],
 ];
 const NAME = Object.fromEntries(FACTORS);
-const CFG = DATA.config;
 const STORE_KEY = "pes-settings-v1";
+const PAGE = 50;
 
 function defaults() {
   const base = Math.max(...Object.values(CFG.weights)) || 1;
@@ -245,10 +267,14 @@ function defaults() {
     rsiMode: CFG.rsi.mode || "contrarian", rsiLo: CFG.rsi.oversold, rsiHi: CFG.rsi.overbought,
   };
 }
-let S = defaults();
-try { const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); if (saved && saved.w) S = { ...S, ...saved }; } catch (e) {}
+let S = null;
+function loadSettings() {
+  S = defaults();
+  try { const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); if (saved && saved.w) S = { ...S, ...saved }; } catch (e) {}
+}
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} }
-let filter = "ALL", sortBy = "score";
+let filter = "ALL", sortBy = "score", query = "", shown = PAGE;
+let scope = "watch";
 const open = new Set();
 
 // ---- model (mirrors factors/rsi.py and core/composite.py) ----
@@ -319,7 +345,7 @@ function fmtDate(d) {
 // ---- views ----
 function renderMeta() {
   document.getElementById("meta").textContent =
-    `${DATA.stocks.length} stocks · market data as of ${fmtDate(DATA.as_of)} · generated ${DATA.generated}`;
+    `${DATA.stocks.length} stocks scored · market data as of ${fmtDate(DATA.as_of)} · generated ${DATA.generated}`;
 }
 function renderWeights() {
   const box = document.getElementById("weights");
@@ -358,7 +384,8 @@ function syncControls() {
   document.getElementById("rsiMomo").setAttribute("aria-pressed", S.rsiMode === "momentum");
   FACTORS.forEach(([k]) => { const el = document.getElementById("w-" + k); if (el) el.value = S.w[k]; });
 }
-function renderSummary(evs) {
+function renderSummary(allEvs) {
+  const evs = scope === "watch" ? allEvs.filter(e => e.st.watch) : allEvs;
   const c = { BUY: 0, HOLD: 0, AVOID: 0, NA: 0 };
   evs.forEach(e => c[e.ev.rec]++);
   const next = evs.filter(e => e.st.days != null).sort((a, b) => a.st.days - b.st.days)[0];
@@ -371,12 +398,13 @@ function renderSummary(evs) {
     <div class="stat"><span class="eyebrow">Next report</span><span class="big num">${next ? esc(next.st.ticker) : "–"}</span>
       <span class="small">${next ? `${fmtDate(next.st.next)} · in ${next.st.days} days` : ""}${comp ? ` · <a href="#backtest">backtest edge: none</a>` : ""}</span></div>`;
 }
-function renderFilters(evs) {
+function renderFilters(allEvs) {
+  const evs = inScope(allEvs);
   const counts = { ALL: evs.length, BUY: 0, HOLD: 0, AVOID: 0 };
   evs.forEach(e => { if (counts[e.ev.rec] != null) counts[e.ev.rec]++; });
   document.getElementById("filters").innerHTML = ["ALL", "BUY", "HOLD", "AVOID"].map(f =>
     `<button type="button" data-f="${f}" aria-pressed="${filter === f}">${f === "ALL" ? "All" : f} <span class="num muted">${counts[f]}</span></button>`).join("");
-  document.querySelectorAll("#filters button").forEach(b => b.addEventListener("click", () => { filter = b.dataset.f; renderAll(false); }));
+  document.querySelectorAll("#filters button").forEach(b => b.addEventListener("click", () => { filter = b.dataset.f; shown = PAGE; renderAll(false); }));
 }
 function detailHTML(st, ev) {
   const rows = ev.rows.map(r => r.score == null || r.w === 0
@@ -392,15 +420,37 @@ function detailHTML(st, ev) {
     ${ev.warns.length || ev.dropped.length ? `<div class="warns">${ev.warns.map(w => `<span>⚠ ${esc(w)}</span>`).join("")}${ev.dropped.length ? `<span class="muted">Dropped, weights re-normalized: ${esc(ev.dropped.join(", "))}</span>` : ""}</div>` : ""}
   </div>`;
 }
+function matchRank(st, q) {
+  if (!q) return 0;
+  const t = st.ticker.toLowerCase(), n = (st.name || "").toLowerCase();
+  if (t === q) return 1;
+  if (t.startsWith(q)) return 2;
+  if (n.startsWith(q)) return 3;
+  if (n.split(/[\s.,&-]+/).some(w => w.startsWith(q))) return 4;
+  if (q.length >= 3 && n.includes(q)) return 5;
+  return 0;
+}
+function inScope(evs) {
+  const q = query.trim().toLowerCase();
+  if (q) return evs.map(e => ({ ...e, rank: matchRank(e.st, q) })).filter(e => e.rank > 0);
+  return scope === "watch" ? evs.filter(e => e.st.watch) : evs;
+}
 function renderList(evs) {
-  let items = evs.filter(e => filter === "ALL" || e.ev.rec === filter);
-  items.sort((a, b) => sortBy === "ticker" ? a.st.ticker.localeCompare(b.st.ticker)
+  const q = query.trim();
+  let items = inScope(evs).filter(e => filter === "ALL" || e.ev.rec === filter);
+  items.sort((a, b) => (q ? a.rank - b.rank : 0) || (sortBy === "ticker" ? a.st.ticker.localeCompare(b.st.ticker)
     : sortBy === "days" ? (a.st.days ?? 9999) - (b.st.days ?? 9999)
-    : (b.ev.score ?? -1) - (a.ev.score ?? -1));
+    : sortBy === "mcap" ? (b.st.mcap ?? 0) - (a.st.mcap ?? 0)
+    : (b.ev.score ?? -1) - (a.ev.score ?? -1)));
+  const total = items.length;
+  document.getElementById("countLine").textContent = q
+    ? `${total} match${total === 1 ? "" : "es"} for "${q}" across ${DATA.stocks.length} stocks`
+    : scope === "watch" ? `Your watchlist · ${total} stocks` : `${total} of ${DATA.stocks.length} stocks`;
+  items = items.slice(0, shown);
   const head = `<div class="cols head" aria-hidden="true"><span>Stock</span><span>Score</span><span>Signal</span><span>Next earnings</span><span>6-month price</span></div>`;
   const rows = items.map(({ st, ev }) => {
     const soon = st.days != null && st.days < CFG.warn_days;
-    const chg = st.spark && st.spark.length > 1 ? (st.spark[st.spark.length - 1] / st.spark[0] - 1) * 100 : null;
+    const chg = st.chg6m != null ? st.chg6m : st.spark && st.spark.length > 1 ? (st.spark[st.spark.length - 1] / st.spark[0] - 1) * 100 : null;
     const isOpen = open.has(st.ticker);
     return `<div class="cols row" role="button" tabindex="0" aria-expanded="${isOpen}" aria-controls="d-${st.ticker}" data-t="${esc(st.ticker)}">
       <div class="tick c-t"><b>${esc(st.ticker)}</b><span>${esc(st.name)}${st.sector ? " · " + esc(st.sector) : ""}</span></div>
@@ -412,7 +462,25 @@ function renderList(evs) {
     </div>${isOpen ? detailHTML(st, ev) : ""}`;
   }).join("");
   const list = document.getElementById("list");
-  list.innerHTML = head + (rows || `<div class="cols"><span class="muted">No stocks in this group with the current settings.</span></div>`);
+  let empty = `<div class="cols"><span class="muted">No stocks in this group with the current settings.</span></div>`;
+  if (!rows && q) {
+    const T = esc(q.toUpperCase());
+    const hiddenByFilter = filter !== "ALL" && inScope(evs).length > 0;
+    empty = hiddenByFilter
+      ? `<div class="miss"><span>Matches exist but none are rated ${esc(filter)}. <button class="btn" type="button" id="clearFilter">Show all ratings</button></span></div>`
+      : `<div class="miss"><b>${T} isn't in this set of ${DATA.stocks.length} stocks.</b>
+         <span class="muted">This page can't fetch new market data by itself. Ask Claude in the chat and it will score the stock and add it here:</span>
+         <span class="ask"><code id="askText">Add ${T} to the pre-earnings dashboard</code><button class="btn" type="button" id="copyAsk">Copy</button><span class="muted" id="copied" role="status"></span></span></div>`;
+  }
+  const more = total > shown ? `<div class="more"><button class="btn" type="button" id="showMore">Show ${Math.min(PAGE, total - shown)} more of ${total - shown}</button></div>` : "";
+  list.innerHTML = (rows ? head + rows : empty) + more;
+  document.getElementById("showMore")?.addEventListener("click", () => { shown += PAGE; renderAll(false); });
+  document.getElementById("clearFilter")?.addEventListener("click", () => { filter = "ALL"; renderAll(false); });
+  document.getElementById("copyAsk")?.addEventListener("click", () => {
+    const txt = document.getElementById("askText").textContent, out = document.getElementById("copied");
+    const fallback = () => { const r = document.createRange(); r.selectNodeContents(document.getElementById("askText")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); out.textContent = "Selected; copy it with your keyboard"; };
+    try { navigator.clipboard.writeText(txt).then(() => { out.textContent = "Copied"; }, fallback); } catch (e) { fallback(); }
+  });
   list.querySelectorAll(".row").forEach(r => {
     const toggle = () => { const t = r.dataset.t; open.has(t) ? open.delete(t) : open.add(t); renderAll(false); document.querySelector(`.row[data-t="${t}"]`)?.focus(); };
     r.addEventListener("click", toggle);
@@ -483,6 +551,7 @@ function renderAll(full) {
   if (full) renderWeights();
   syncControls();
   renderWeightLabels();
+  document.querySelectorAll("#scope button").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === scope && !query.trim()));
   const evs = DATA.stocks.map(st => ({ st, ev: evaluate(st) }));
   renderSummary(evs);
   renderFilters(evs);
@@ -505,11 +574,28 @@ function bindControls() {
   document.getElementById("rsiContra").addEventListener("click", () => { S.rsiMode = "contrarian"; save(); renderAll(false); });
   document.getElementById("rsiMomo").addEventListener("click", () => { S.rsiMode = "momentum"; save(); renderAll(false); });
   document.getElementById("reset").addEventListener("click", () => { S = defaults(); save(); renderAll(true); });
-  document.getElementById("sort").addEventListener("change", e => { sortBy = e.target.value; renderAll(false); });
+  document.getElementById("sort").addEventListener("change", e => { sortBy = e.target.value; shown = PAGE; renderAll(false); });
+  let t = null;
+  document.getElementById("q").addEventListener("input", e => {
+    clearTimeout(t);
+    t = setTimeout(() => { query = e.target.value; shown = PAGE; filter = "ALL"; renderAll(false); }, 120);
+  });
+  document.querySelectorAll("#scope button").forEach(b => b.addEventListener("click", () => {
+    scope = b.dataset.s; query = ""; document.getElementById("q").value = ""; shown = PAGE; renderAll(false);
+  }));
 }
 
-renderMeta();
-bindControls();
-renderBacktest();
-renderAll(true);
+function boot(d) {
+  DATA = d; CFG = d.config;
+  if (!DATA.stocks.some(s => s.watch)) DATA.stocks.forEach(s => { s.watch = true; });
+  loadSettings();
+  renderMeta();
+  bindControls();
+  renderBacktest();
+  renderAll(true);
+}
+if (DATA) boot(DATA);
+else fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(boot).catch(err => {
+  document.getElementById("list").innerHTML = `<div class="loading">Couldn't load the scores (${esc(err.message)}). Reload the page to try again.</div>`;
+});
 </script>
