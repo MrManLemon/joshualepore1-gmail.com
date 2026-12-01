@@ -79,12 +79,13 @@ factors:
   options_flow:
     horizon_days: 60            # expiries within this many days count toward flow
     max_expiries: 5
-    min_total_volume: 200       # thinner option markets -> factor dropped
+    min_total_volume: 500       # thinner option markets -> factor dropped
     neutral_pc_volume: 0.7      # typical single-stock put/call volume ratio
     neutral_pc_oi: 0.8
     neutral_skew: 0.03          # typical OTM put IV minus OTM call IV (3 vol points)
     unusual_min_volume: 250     # a strike counts as unusual if volume >= this ...
     unusual_vol_oi_ratio: 1.5   # ... and volume >= 1.5x its open interest
+    implied_move_max_days: 30   # only estimate the earnings move this close to the report
 
 # yfinance sector name -> SPDR sector ETF
 sector_etfs:

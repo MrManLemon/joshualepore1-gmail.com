@@ -441,7 +441,7 @@ function optionsHTML(st) {
   const o = st.options;
   if (!o || (o.implied_move_pct == null && !(o.unusual || []).length)) return "";
   const imp = o.implied_move_pct != null
-    ? `<span><b>Options imply ±${o.implied_move_pct.toFixed(1)}%</b> through ${fmtDate(o.implied_move_expiry)}${o.hist_move_pct != null ? ` <span class="muted">vs ±${o.hist_move_pct.toFixed(1)}% average move after past reports</span>` : ""}</span>` : "";
+    ? `<span><b>Options imply a ±${o.implied_move_pct.toFixed(1)}% earnings move</b> <span class="muted">(${o.implied_move_method === "straddle" ? "straddle through " + fmtDate(o.implied_move_expiry) : "isolated from implied vol before and after the report"})</span>${o.hist_move_pct != null ? ` <span class="muted">vs ±${o.hist_move_pct.toFixed(1)}% average move after past reports</span>` : ""}</span>` : "";
   const money = p => p >= 1e6 ? "$" + (p / 1e6).toFixed(1) + "M" : "$" + Math.round(p / 1e3) + "K";
   const un = (o.unusual || []).map(u => `<tr><td>${u.side === "C" ? "Call" : "Put"}</td><td class="num">${esc(u.strike)}</td><td class="num">${fmtDate(u.expiry)}</td><td class="num">${Number(u.volume).toLocaleString()}</td><td class="num">${Number(u.oi).toLocaleString()}</td><td class="num">${money(u.premium)}</td></tr>`).join("");
   return `<div class="opts">${imp}${un ? `<div class="scroll"><table class="bk"><thead><tr><th>Unusual activity</th><th>Strike</th><th>Expiry</th><th>Volume</th><th>Open int.</th><th>Premium</th></tr></thead><tbody>${un}</tbody></table></div>
@@ -469,7 +469,7 @@ function renderList(evs) {
       <div class="scorecell c-s"><span class="num">${ev.score == null ? "–" : ev.score.toFixed(1)}</span>${scoreBar(ev.score, ev.rec)}</div>
       <div class="c-p"><span class="pill ${ev.rec}">${recLabel(ev.rec)}</span></div>
       <div class="earn c-e"><span class="when"><span>${fmtDate(st.next)}</span>${st.days != null ? `<span class="num muted">${st.days}d</span>` : ""}</span>
-        <span class="when">${soon ? `<span class="badge soon">under ${CFG.warn_days} days</span>` : ""}${st.next ? (st.confirmed ? `<span class="badge">confirmed</span>` : `<span class="badge warn">unconfirmed</span>`) : ""}${st.timing && st.timing !== "UNKNOWN" ? `<span class="badge">${st.timing === "AMC" ? "after close" : st.timing === "BMO" ? "before open" : "during hours"}</span>` : ""}${st.options && st.options.implied_move_pct != null ? `<span class="badge" title="Move priced by options through ${esc(st.options.implied_move_expiry)}">±${st.options.implied_move_pct.toFixed(1)}% implied</span>` : ""}</span></div>
+        <span class="when">${soon ? `<span class="badge soon">under ${CFG.warn_days} days</span>` : ""}${st.next ? (st.confirmed ? `<span class="badge">confirmed</span>` : `<span class="badge warn">unconfirmed</span>`) : ""}${st.timing && st.timing !== "UNKNOWN" ? `<span class="badge">${st.timing === "AMC" ? "after close" : st.timing === "BMO" ? "before open" : "during hours"}</span>` : ""}${st.options && st.options.implied_move_pct != null ? `<span class="badge" title="Earnings move priced by options">±${st.options.implied_move_pct.toFixed(1)}% implied</span>` : ""}</span></div>
       <div class="sparkwrap c-k">${sparkSVG(st.spark)}<span class="num">${chg == null ? "" : (chg >= 0 ? "+" : "") + chg.toFixed(1) + "%"}</span></div>
     </div>${isOpen ? detailHTML(st, ev) : ""}`;
   }).join("");

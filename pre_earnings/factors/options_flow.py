@@ -62,6 +62,28 @@ def implied_move_pct(chain: dict, spot: float) -> float | None:
     return None
 
 
+def atm_iv(chain: dict, spot: float) -> float | None:
+    """Average of call and put implied vol at the strike nearest spot (sane values only)."""
+    ivs = [_iv_near(chain.get(side), spot, tol=0.05) for side in ("calls", "puts")]
+    ivs = [v for v in ivs if v is not None]
+    return sum(ivs) / len(ivs) if ivs else None
+
+
+def event_move_pct(iv_before: float, t_before: float, iv_after: float, t_after: float) -> float | None:
+    """Expected absolute earnings-day move (%) from the IV term structure around the report.
+
+    Variance through the post-report expiry = normal daily variance + one jump. Using the
+    pre-report expiry's IV as the normal rate: jump var = iv_after^2*t_after - iv_before^2*t_after.
+    Expected |move| of a normal jump = sigma * sqrt(2/pi).
+    """
+    if not all(is_num(x) and x > 0 for x in (iv_before, t_before, iv_after, t_after)):
+        return None
+    jump_var = iv_after**2 * t_after - iv_before**2 * t_after
+    if jump_var <= 0:
+        return None
+    return math.sqrt(jump_var) * math.sqrt(2 / math.pi) * 100
+
+
 class OptionsFlowFactor(Factor):
     key = "options_flow"
     name = "Options flow"
@@ -82,14 +104,18 @@ class OptionsFlowFactor(Factor):
         near = [e for e, d in dated if 0 <= (d - today).days <= int(c.get("horizon_days", 60))]
         near = near[: int(c.get("max_expiries", 5))]
         ne = next_earnings(self.ctx, ticker)
-        earn_exp = None
-        if ne.date is not None and (ne.date - today).days <= 120:
-            # first expiry that settles after the report is priced in
+        earn_exp = pre_exp = None
+        # Far from the report the event premium is too small a share of option prices to
+        # isolate reliably (checked live: estimates scatter widely beyond ~30 days).
+        if ne.date is not None and (ne.date - today).days <= int(c.get("implied_move_max_days", 30)):
+            # first expiry that settles after the report is priced in, and the last one before it
             cutoff = ne.date + pd.Timedelta(days=1 if ne.timing == "AMC" else 0)
             earn_exp = next((e for e, d in dated if d >= cutoff), None)
+            before = [e for e, d in dated if (d - today).days >= 3 and d < ne.date]
+            pre_exp = before[-1] if before else None
 
         chains = {}
-        for e in dict.fromkeys(near + ([earn_exp] if earn_exp else [])):
+        for e in dict.fromkeys(near + [x for x in (earn_exp, pre_exp) if x]):
             ch = self.ctx.option_chain(ticker, e)
             if ch is not None:
                 chains[e] = ch
@@ -131,7 +157,19 @@ class OptionsFlowFactor(Factor):
             if put_iv is not None and call_iv is not None:
                 skew = put_iv - call_iv
 
-        imp = implied_move_pct(chains[earn_exp], spot) if earn_exp in chains else None
+        # Implied earnings move: isolate the jump from the term structure when an expiry
+        # before the report exists; otherwise use the straddle only if it is close in
+        # (a far-dated straddle mostly prices ordinary movement, not the report).
+        imp, imp_method = None, None
+        if earn_exp in chains:
+            t_after = max((pd.Timestamp(earn_exp) - today).days, 1) / 365
+            if pre_exp in chains:
+                t_before = max((pd.Timestamp(pre_exp) - today).days, 1) / 365
+                imp = event_move_pct(atm_iv(chains[pre_exp], spot), t_before, atm_iv(chains[earn_exp], spot), t_after)
+                imp_method = "term structure" if imp is not None else None
+            if imp is None and (pd.Timestamp(earn_exp) - today).days <= 14:
+                imp = implied_move_pct(chains[earn_exp], spot)
+                imp_method = "straddle" if imp is not None else None
         ev = self.ctx.earnings_events(ticker)
         moves = ev["reaction_pct"].dropna().abs().tail(8) if ev is not None and len(ev) else pd.Series(dtype=float)
         unusual.sort(key=lambda u: -u["premium"])
@@ -144,7 +182,7 @@ class OptionsFlowFactor(Factor):
             "n_unusual_puts": sum(u["side"] == "P" for u in unusual),
             "unusual_call_premium": sum(u["premium"] for u in unusual if u["side"] == "C"),
             "unusual_put_premium": sum(u["premium"] for u in unusual if u["side"] == "P"),
-            "implied_move_pct": imp, "implied_move_expiry": earn_exp,
+            "implied_move_pct": imp, "implied_move_expiry": earn_exp, "implied_move_method": imp_method,
             "hist_move_pct": float(moves.mean()) if len(moves) else None,
             "expiries_used": len([e for e in near if e in chains]),
         }
@@ -190,7 +228,7 @@ class OptionsFlowFactor(Factor):
         imp, hist = data.get("implied_move_pct"), data.get("hist_move_pct")
         if imp is not None:
             exp = data.get("implied_move_expiry")
-            parts.append(f"options imply ±{imp:.1f}% by {pd.Timestamp(exp):%b %d}"
+            parts.append(f"options imply a ±{imp:.1f}% earnings move"
                          + (f" vs ±{hist:.1f}% avg past move" if hist is not None else ""))
         return sc, "; ".join(parts)
 
@@ -200,6 +238,7 @@ class OptionsFlowFactor(Factor):
         return {
             "implied_move_pct": None if data.get("implied_move_pct") is None else round(data["implied_move_pct"], 2),
             "implied_move_expiry": data.get("implied_move_expiry"),
+            "implied_move_method": data.get("implied_move_method"),
             "hist_move_pct": None if data.get("hist_move_pct") is None else round(data["hist_move_pct"], 2),
             "unusual": [
                 {**u, "premium": round(u["premium"])} for u in (data.get("unusual") or [])[:5]

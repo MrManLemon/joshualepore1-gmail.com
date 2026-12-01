@@ -60,12 +60,13 @@ DEFAULTS: dict[str, Any] = {
         "options_flow": {
             "horizon_days": 60,
             "max_expiries": 5,
-            "min_total_volume": 200,
+            "min_total_volume": 500,
             "neutral_pc_volume": 0.7,
             "neutral_pc_oi": 0.8,
             "neutral_skew": 0.03,
             "unusual_min_volume": 250,
             "unusual_vol_oi_ratio": 1.5,
+            "implied_move_max_days": 30,
         },
     },
     "sector_etfs": {

@@ -75,11 +75,11 @@ Every factor has the same interface: `get_data(ticker, as_of_date)` and `score(d
 | 6 | `rsi` | Prices | 14-day Wilder RSI. Contrarian by default (<30 bullish, >70 bearish); `mode: momentum` inverts it | ✅ full |
 | 7 | `peer_earnings` | Peers: config override → Finnhub → Yahoo industry | Surprise %, beat rate and post-report move of peers that reported in the last 75 days | ✅ (uses today's peer list) |
 | 8 | `forward_outlook` | yfinance estimates | Expected EPS and revenue growth for the current quarter and year, 30-day up/down revisions, 30- and 90-day consensus drift, guidance keywords in headlines | ❌ current-only, excluded |
-| 9 | `options_flow` | yfinance option chains | Put/call volume and open-interest ratios, ~10% OTM put-vs-call IV skew, unusual strikes (volume ≥ 1.5× open interest). Also shows the move options price through the report (ATM straddle) vs the average past post-report move | ❌ snapshot-only, excluded |
+| 9 | `options_flow` | yfinance option chains | Put/call volume and open-interest ratios, ~10% OTM put-vs-call IV skew, unusual strikes (volume ≥ 1.5× open interest). Also shows the earnings move options price (isolated from the IV term structure around the report; plain straddle when the report is within 2 weeks; shown only within 30 days of the report) vs the average past post-report move | ❌ snapshot-only, excluded |
 
 Scoring choices worth knowing:
 
-- **Options flow is a positioning read, not trade-level flow.** Free option chains give each contract's volume, open interest and implied volatility, but not sweeps, blocks or whether a trade was a buy or a sell, so heavy call volume can be call selling. Stocks whose options traded fewer than 200 contracts drop the factor.
+- **Options flow is a positioning read, not trade-level flow.** Free option chains give each contract's volume, open interest and implied volatility, but not sweeps, blocks or whether a trade was a buy or a sell, so heavy call volume can be call selling. Stocks whose options traded fewer than 500 contracts drop the factor.
 
 - **Earnings timing.**
   - A report before the open or during market hours makes the report date the reaction day.

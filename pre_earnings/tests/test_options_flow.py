@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from factors.options_flow import OptionsFlowFactor, implied_move_pct
+from factors.options_flow import OptionsFlowFactor, event_move_pct, implied_move_pct
 from tests.conftest import TODAY, FakeYF, make_ctx, trend_prices
 
 
@@ -48,10 +48,10 @@ def test_zero_call_volume_no_crash(cfg):
     assert s is not None  # falls back to OI-based signal
 
 
-def chain(spot, call_mid, put_mid, vol=100, oi=1000):
+def chain(spot, call_mid, put_mid, vol=100, oi=1000, atm=0.30):
     strikes = [spot * k for k in (0.9, 1.0, 1.1)]
     mk = lambda mids: pd.DataFrame({"strike": strikes, "bid": [m * 0.95 for m in mids], "ask": [m * 1.05 for m in mids],  # noqa: E731
-                                    "last": mids, "volume": [vol] * 3, "oi": [oi] * 3, "iv": [0.35, 0.30, 0.27]})
+                                    "last": mids, "volume": [vol] * 3, "oi": [oi] * 3, "iv": [0.35, atm, 0.27]})
     return {"calls": mk([12, call_mid, 1]), "puts": mk([1, put_mid, 12]), "spot": spot}
 
 
@@ -67,14 +67,22 @@ def test_get_data_live_and_historical():
     ts = int(pd.Timestamp(TODAY + pd.Timedelta(days=10), tz="America/New_York").timestamp()) + 16 * 3600 + 300
     yf = FakeYF(prices={"AAA": px, "SPY": px},
                 info={"AAA": {"earningsTimestamp": ts, "isEarningsDateEstimate": False}},
-                options={"AAA": {ex1: chain(100.0, 2.0, 2.0, vol=400, oi=100), ex2: chain(100.0, 4.0, 3.0)}})
+                options={"AAA": {ex1: chain(100.0, 2.0, 2.0, vol=400, oi=100), ex2: chain(100.0, 4.0, 3.0, atm=0.50)}})
     ctx = make_ctx(yf)
     f = OptionsFlowFactor(ctx)
     data = f.get_data("AAA")
     assert data["implied_move_expiry"] == ex2  # first expiry after the report
-    assert data["implied_move_pct"] == pytest.approx(7.0)
+    # jump isolated from term structure: IV 30% before the report, 50% through it
+    assert data["implied_move_method"] == "term structure"
+    assert data["implied_move_pct"] == pytest.approx(event_move_pct(0.30, 7 / 365, 0.50, 21 / 365))
     assert data["skew"] == pytest.approx(0.35 - 0.27)
     assert data["n_unusual_calls"] == 3 and data["n_unusual_puts"] == 3  # 400 vol vs 100 OI on ex1
     res = f.evaluate("AAA")
-    assert res.available and res.details["implied_move_pct"] == 7.0
+    assert res.available and res.details["implied_move_pct"] == pytest.approx(7.65, abs=0.01)
     assert f.get_data("AAA", TODAY - pd.Timedelta(days=30)) is None  # snapshot-only: never historical
+
+
+def test_event_move_math():
+    assert event_move_pct(0.30, 7 / 365, 0.50, 21 / 365) == pytest.approx(7.655, abs=0.01)
+    assert event_move_pct(0.40, 7 / 365, 0.30, 21 / 365) is None  # no event premium
+    assert event_move_pct(None, 7 / 365, 0.5, 21 / 365) is None
