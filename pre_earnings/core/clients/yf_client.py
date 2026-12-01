@@ -148,6 +148,45 @@ class YFClient:
             self.ttl["estimates"],
         )
 
+    def option_expiries(self, symbol: str) -> list[str] | None:
+        """Listed option expiry dates (YYYY-MM-DD), current snapshot."""
+
+        def fetch():
+            exps = list(self._yf.Ticker(symbol).options or [])
+            if not exps:
+                raise RuntimeError(f"no listed options for {symbol}")
+            return exps
+
+        return self.cache.get_or_fetch(
+            "yf_option_expiries", symbol, lambda: with_retries(fetch, attempts=4, base_delay=5, label=f"yf options {symbol}"),
+            self.ttl["options"],
+        )
+
+    def option_chain(self, symbol: str, expiry: str) -> dict | None:
+        """{'calls': df, 'puts': df, 'spot': float|None} with columns
+        strike, bid, ask, last, volume, oi, iv (current snapshot)."""
+
+        def fetch():
+            oc = self._yf.Ticker(symbol).option_chain(expiry)
+            ren = {"lastPrice": "last", "openInterest": "oi", "impliedVolatility": "iv"}
+            cols = ["strike", "bid", "ask", "last", "volume", "oi", "iv"]
+
+            def trim(df):
+                df = df.rename(columns=ren)
+                for c in cols:
+                    if c not in df.columns:
+                        df[c] = float("nan")
+                return df[cols].apply(pd.to_numeric, errors="coerce").reset_index(drop=True)
+
+            und = getattr(oc, "underlying", None) or {}
+            spot = und.get("regularMarketPrice") if isinstance(und, dict) else None
+            return {"calls": trim(oc.calls), "puts": trim(oc.puts), "spot": spot}
+
+        return self.cache.get_or_fetch(
+            "yf_option_chain", f"{symbol}_{expiry}",
+            lambda: with_retries(fetch, attempts=4, base_delay=5, label=f"yf chain {symbol} {expiry}"), self.ttl["options"],
+        )
+
     def industry_peers(self, symbol: str) -> list[str] | None:
         """Top companies in the same Yahoo industry (current membership)."""
 

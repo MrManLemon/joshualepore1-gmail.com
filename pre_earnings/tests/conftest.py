@@ -58,13 +58,14 @@ def make_earnings(prices: pd.DataFrame, every=63, est=1.0, beat=0.08, hour=16, m
 
 
 class FakeYF:
-    def __init__(self, prices=None, info=None, earnings=None, calendar=None, estimates=None, industry=None):
+    def __init__(self, prices=None, info=None, earnings=None, calendar=None, estimates=None, industry=None, options=None):
         self._prices = prices or {}
         self._info = info or {}
         self._earn = earnings or {}
         self._cal = calendar or {}
         self._est = estimates or {}
         self._ind = industry or {}
+        self._options = options or {}
 
     def history(self, s):
         return self._prices.get(s)
@@ -83,6 +84,12 @@ class FakeYF:
 
     def industry_peers(self, s):
         return self._ind.get(s)
+
+    def option_expiries(self, s):
+        return list(self._options.get(s, {}).keys()) or None
+
+    def option_chain(self, s, e):
+        return self._options.get(s, {}).get(e)
 
 
 class Disabled:

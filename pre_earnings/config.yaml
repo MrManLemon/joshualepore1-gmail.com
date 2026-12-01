@@ -5,16 +5,17 @@
 # ---------------------------------------------------------------------------
 
 # Relative weights. They are re-normalized over whichever factors returned
-# data, so they do not have to sum to 1.
+# data, so they do not have to sum to 1. All 1.0 = equal weight (1/9 each).
 weights:
-  earnings_history: 0.125
-  stock_trend: 0.125
-  market_trend: 0.125
-  news_sentiment: 0.125
-  valuation: 0.125
-  rsi: 0.125
-  peer_earnings: 0.125
-  forward_outlook: 0.125
+  earnings_history: 1.0
+  stock_trend: 1.0
+  market_trend: 1.0
+  news_sentiment: 1.0
+  valuation: 1.0
+  rsi: 1.0
+  peer_earnings: 1.0
+  forward_outlook: 1.0
+  options_flow: 1.0
 
 thresholds:
   buy: 65    # composite >= 65          -> BUY
@@ -73,6 +74,18 @@ factors:
   forward_outlook:
     guidance_lookback_days: 45
 
+  # Built from Yahoo option-chain snapshots (volume, open interest, implied vol per
+  # strike). Not trade-level flow: no sweeps/blocks/aggressor side on free data.
+  options_flow:
+    horizon_days: 60            # expiries within this many days count toward flow
+    max_expiries: 5
+    min_total_volume: 200       # thinner option markets -> factor dropped
+    neutral_pc_volume: 0.7      # typical single-stock put/call volume ratio
+    neutral_pc_oi: 0.8
+    neutral_skew: 0.03          # typical OTM put IV minus OTM call IV (3 vol points)
+    unusual_min_volume: 250     # a strike counts as unusual if volume >= this ...
+    unusual_vol_oi_ratio: 1.5   # ... and volume >= 1.5x its open interest
+
 # yfinance sector name -> SPDR sector ETF
 sector_etfs:
   Technology: XLK
@@ -100,6 +113,7 @@ data:
     peers: 168
     alphavantage: 168
     calendar: 12
+    options: 4
 
 output:
   results_dir: results

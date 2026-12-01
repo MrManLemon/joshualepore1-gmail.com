@@ -30,6 +30,7 @@ class FactorResult:
     score: float | None
     explanation: str
     flags: list[str] = field(default_factory=list)
+    details: dict | None = None  # optional extra facts for display (not used in scoring)
 
     @property
     def available(self) -> bool:
@@ -53,6 +54,10 @@ class Factor(ABC):
     @abstractmethod
     def score(self, data: dict | None) -> tuple[float | None, str]: ...
 
+    def details(self, data: dict | None) -> dict | None:
+        """Optional display-only facts derived from data. Default: none."""
+        return None
+
     def evaluate(self, ticker: str, as_of_date=None) -> FactorResult:
         """get_data + score, never raising: failures become a dropped factor with a flag."""
         try:
@@ -70,4 +75,8 @@ class Factor(ABC):
             flags.append("missing data")
         else:
             s = float(max(0.0, min(100.0, s)))
-        return FactorResult(self.key, self.name, s, expl, flags)
+        try:
+            det = self.details(data) if data else None
+        except Exception:  # noqa: BLE001 - display extras must never break scoring
+            det = None
+        return FactorResult(self.key, self.name, s, expl, flags, det)

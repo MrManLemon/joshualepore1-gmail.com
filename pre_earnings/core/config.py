@@ -20,10 +20,11 @@ FACTOR_KEYS = [
     "rsi",
     "peer_earnings",
     "forward_outlook",
+    "options_flow",
 ]
 
 DEFAULTS: dict[str, Any] = {
-    "weights": {k: 0.125 for k in FACTOR_KEYS},
+    "weights": {k: 1.0 for k in FACTOR_KEYS},
     "thresholds": {"buy": 65, "hold": 45},
     "min_factors": 4,
     "earnings_date": {"warn_days": 3},
@@ -56,6 +57,16 @@ DEFAULTS: dict[str, Any] = {
         "rsi": {"period": 14, "oversold": 30, "overbought": 70, "mode": "contrarian"},
         "peer_earnings": {"max_peers": 5, "season_days": 75, "overrides": {}},
         "forward_outlook": {"guidance_lookback_days": 45},
+        "options_flow": {
+            "horizon_days": 60,
+            "max_expiries": 5,
+            "min_total_volume": 200,
+            "neutral_pc_volume": 0.7,
+            "neutral_pc_oi": 0.8,
+            "neutral_skew": 0.03,
+            "unusual_min_volume": 250,
+            "unusual_vol_oi_ratio": 1.5,
+        },
     },
     "sector_etfs": {
         "Technology": "XLK",
@@ -83,6 +94,7 @@ DEFAULTS: dict[str, Any] = {
             "peers": 168,
             "alphavantage": 168,
             "calendar": 12,
+            "options": 4,
         },
     },
     "output": {"results_dir": "results"},

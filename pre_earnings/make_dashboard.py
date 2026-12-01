@@ -61,6 +61,7 @@ def score_one(ctx: DataContext, t: str) -> dict | None:
         "factors": {
             r.key: {"score": None if r.score is None else round(r.score, 1), "expl": r.explanation} for r in res
         },
+        "options": next((r.details for r in res if r.key == "options_flow" and r.details), None),
         "next": ne.date.strftime("%Y-%m-%d") if ne.date is not None else None,
         "days": ne.days_until(ctx.today),
         "confirmed": ne.confirmed,

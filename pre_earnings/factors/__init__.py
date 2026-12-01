@@ -4,6 +4,7 @@ from factors.earnings_history import EarningsHistoryFactor
 from factors.forward_outlook import ForwardOutlookFactor
 from factors.market_trend import MarketTrendFactor
 from factors.news_sentiment import NewsSentimentFactor
+from factors.options_flow import OptionsFlowFactor
 from factors.peer_earnings import PeerEarningsFactor
 from factors.rsi import RSIFactor
 from factors.stock_trend import StockTrendFactor
@@ -18,6 +19,7 @@ FACTOR_CLASSES: list[type[Factor]] = [
     RSIFactor,
     PeerEarningsFactor,
     ForwardOutlookFactor,
+    OptionsFlowFactor,
 ]
 
 

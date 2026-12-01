@@ -164,3 +164,12 @@ class DataContext:
 
     def estimates(self, symbol: str) -> dict | None:
         return self.clients.yf.estimates(symbol)
+
+    # ---- options (current snapshot only) ---------------------------------------------
+    def option_expiries(self, symbol: str) -> list[str] | None:
+        fn = getattr(self.clients.yf, "option_expiries", None)
+        return fn(symbol) if fn else None
+
+    def option_chain(self, symbol: str, expiry: str) -> dict | None:
+        fn = getattr(self.clients.yf, "option_chain", None)
+        return fn(symbol, expiry) if fn else None

@@ -124,6 +124,7 @@ input[type=number], select { background: var(--sunken); border: 1px solid var(--
 .frow.hd { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; }
 .frow .expl { min-width: 0; }
 .frow.dropped { color: var(--muted); }
+.opts { display: flex; flex-direction: column; gap: 8px; font-size: 0.88rem; }
 .warns { display: flex; flex-direction: column; gap: 4px; font-size: 0.86rem; color: var(--hold); }
 
 @media (max-width: 760px) {
@@ -242,7 +243,7 @@ footer code { font-family: var(--font-data); background: var(--sunken); padding:
 
   <footer>
     <p><b>Updating.</b> The scores here are a snapshot of the largest US stocks plus your watchlist. Ask Claude to rescore or add tickers, or run <code>python make_dashboard.py --universe 600</code> on your own machine and open <code>results/dashboard.html</code>.</p>
-    <p>Changing weights, thresholds or RSI mode above recalculates instantly from the saved factor scores. Factors with no data are dropped and the remaining weights are re-normalized, exactly as in <code>score.py</code>.</p>
+    <p>Changing weights, thresholds or RSI mode above recalculates instantly from the saved factor scores. Options flow comes from Yahoo option-chain snapshots (volume, open interest and implied volatility per strike), not trade-by-trade flow. Factors with no data are dropped and the remaining weights are re-normalized, exactly as in <code>score.py</code>.</p>
   </footer>
 </div>
 
@@ -253,7 +254,7 @@ let CFG = null;
 const FACTORS = [
   ["earnings_history", "Earnings history"], ["stock_trend", "Stock trend"], ["market_trend", "Market trend"],
   ["news_sentiment", "News sentiment"], ["valuation", "Valuation"], ["rsi", "RSI"],
-  ["peer_earnings", "Peer earnings"], ["forward_outlook", "Forward outlook"],
+  ["peer_earnings", "Peer earnings"], ["forward_outlook", "Forward outlook"], ["options_flow", "Options flow"],
 ];
 const NAME = Object.fromEntries(FACTORS);
 const STORE_KEY = "pes-settings-v1";
@@ -270,7 +271,7 @@ function defaults() {
 let S = null;
 function loadSettings() {
   S = defaults();
-  try { const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); if (saved && saved.w) S = { ...S, ...saved }; } catch (e) {}
+  try { const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); if (saved && saved.w) S = { ...S, ...saved, w: { ...S.w, ...saved.w } }; } catch (e) {}
 }
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} }
 let filter = "ALL", sortBy = "score", query = "", shown = PAGE;
@@ -355,7 +356,7 @@ function renderWeights() {
       <label for="w-${k}">${name}</label>
       <input type="range" id="w-${k}" min="0" max="3" step="0.25" value="${S.w[k]}">
       <span class="eff num" id="eff-${k}"></span>
-      ${noData ? `<span class="note">No data in this snapshot (needs Alpaca or Finnhub keys), so it is dropped from every score.</span>` : ""}
+      ${noData ? `<span class="note">No data in this snapshot${k === "news_sentiment" ? " (needs Alpaca or Finnhub keys)" : ""}, so it is dropped from every score.</span>` : ""}
     </div>`;
   }).join("");
   box.querySelectorAll("input[type=range]").forEach(inp => inp.addEventListener("input", e => {
@@ -414,9 +415,10 @@ function detailHTML(st, ev) {
   return `<div class="detail" id="d-${st.ticker}">
     <div class="ftable"><div class="frow hd"><span>Factor</span><span class="c-bar">Sub-score</span><span>Score → pts</span><span>Weight</span><span>Explanation</span></div>${rows}</div>
     <div class="inline" style="justify-content:space-between">
-      <span><b>Composite ${ev.score == null ? "N/A" : ev.score.toFixed(1)}</b> <span class="muted">from ${ev.used} of 8 factors · last close ${st.price != null ? "$" + st.price.toFixed(2) : "n/a"}${st.rsi != null ? " · RSI " + st.rsi.toFixed(1) : ""}</span></span>
+      <span><b>Composite ${ev.score == null ? "N/A" : ev.score.toFixed(1)}</b> <span class="muted">from ${ev.used} of ${FACTORS.length} factors · last close ${st.price != null ? "$" + st.price.toFixed(2) : "n/a"}${st.rsi != null ? " · RSI " + st.rsi.toFixed(1) : ""}</span></span>
       <span class="pill ${ev.rec}">${recLabel(ev.rec)}</span>
     </div>
+    ${optionsHTML(st)}
     ${ev.warns.length || ev.dropped.length ? `<div class="warns">${ev.warns.map(w => `<span>⚠ ${esc(w)}</span>`).join("")}${ev.dropped.length ? `<span class="muted">Dropped, weights re-normalized: ${esc(ev.dropped.join(", "))}</span>` : ""}</div>` : ""}
   </div>`;
 }
@@ -434,6 +436,16 @@ function inScope(evs) {
   const q = query.trim().toLowerCase();
   if (q) return evs.map(e => ({ ...e, rank: matchRank(e.st, q) })).filter(e => e.rank > 0);
   return scope === "watch" ? evs.filter(e => e.st.watch) : evs;
+}
+function optionsHTML(st) {
+  const o = st.options;
+  if (!o || (o.implied_move_pct == null && !(o.unusual || []).length)) return "";
+  const imp = o.implied_move_pct != null
+    ? `<span><b>Options imply ±${o.implied_move_pct.toFixed(1)}%</b> through ${fmtDate(o.implied_move_expiry)}${o.hist_move_pct != null ? ` <span class="muted">vs ±${o.hist_move_pct.toFixed(1)}% average move after past reports</span>` : ""}</span>` : "";
+  const money = p => p >= 1e6 ? "$" + (p / 1e6).toFixed(1) + "M" : "$" + Math.round(p / 1e3) + "K";
+  const un = (o.unusual || []).map(u => `<tr><td>${u.side === "C" ? "Call" : "Put"}</td><td class="num">${esc(u.strike)}</td><td class="num">${fmtDate(u.expiry)}</td><td class="num">${Number(u.volume).toLocaleString()}</td><td class="num">${Number(u.oi).toLocaleString()}</td><td class="num">${money(u.premium)}</td></tr>`).join("");
+  return `<div class="opts">${imp}${un ? `<div class="scroll"><table class="bk"><thead><tr><th>Unusual activity</th><th>Strike</th><th>Expiry</th><th>Volume</th><th>Open int.</th><th>Premium</th></tr></thead><tbody>${un}</tbody></table></div>
+    <span class="muted" style="font-size:.78rem">Strikes trading far above their open interest. Snapshot data can't tell buyers from sellers.</span>` : ""}</div>`;
 }
 function renderList(evs) {
   const q = query.trim();
@@ -457,7 +469,7 @@ function renderList(evs) {
       <div class="scorecell c-s"><span class="num">${ev.score == null ? "–" : ev.score.toFixed(1)}</span>${scoreBar(ev.score, ev.rec)}</div>
       <div class="c-p"><span class="pill ${ev.rec}">${recLabel(ev.rec)}</span></div>
       <div class="earn c-e"><span class="when"><span>${fmtDate(st.next)}</span>${st.days != null ? `<span class="num muted">${st.days}d</span>` : ""}</span>
-        <span class="when">${soon ? `<span class="badge soon">under ${CFG.warn_days} days</span>` : ""}${st.next ? (st.confirmed ? `<span class="badge">confirmed</span>` : `<span class="badge warn">unconfirmed</span>`) : ""}${st.timing && st.timing !== "UNKNOWN" ? `<span class="badge">${st.timing === "AMC" ? "after close" : st.timing === "BMO" ? "before open" : "during hours"}</span>` : ""}</span></div>
+        <span class="when">${soon ? `<span class="badge soon">under ${CFG.warn_days} days</span>` : ""}${st.next ? (st.confirmed ? `<span class="badge">confirmed</span>` : `<span class="badge warn">unconfirmed</span>`) : ""}${st.timing && st.timing !== "UNKNOWN" ? `<span class="badge">${st.timing === "AMC" ? "after close" : st.timing === "BMO" ? "before open" : "during hours"}</span>` : ""}${st.options && st.options.implied_move_pct != null ? `<span class="badge" title="Move priced by options through ${esc(st.options.implied_move_expiry)}">±${st.options.implied_move_pct.toFixed(1)}% implied</span>` : ""}</span></div>
       <div class="sparkwrap c-k">${sparkSVG(st.spark)}<span class="num">${chg == null ? "" : (chg >= 0 ? "+" : "") + chg.toFixed(1) + "%"}</span></div>
     </div>${isOpen ? detailHTML(st, ev) : ""}`;
   }).join("");
@@ -532,7 +544,7 @@ function renderBacktest() {
     </div>
     <div class="prose">
       <p><b>No reliable edge.</b> Each past report was scored 5 trading days before it using only data available then, and returns were measured against SPY. Over ${bt.n_oos} out-of-sample reports (${bt.years[0]}–${bt.years[1]}), no factor and no weighting separated winners from losers beyond chance.</p>
-      <p>Treat BUY / HOLD / AVOID as a summary of the setup going into the report, not a forecast. News sentiment was not available for the backtest, and analyst estimates (forward outlook) cannot be tested on free data.</p>
+      <p>Treat BUY / HOLD / AVOID as a summary of the setup going into the report, not a forecast. News sentiment was not available for the backtest, and analyst estimates (forward outlook) and options flow cannot be tested on free data.</p>
     </div>
     <div>
       <div class="eyebrow" style="margin-bottom:6px">Rank correlation with 5-day excess return, by factor</div>
