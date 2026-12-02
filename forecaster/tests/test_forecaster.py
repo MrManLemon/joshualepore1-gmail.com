@@ -83,3 +83,22 @@ def test_backtest_on_gbm_is_calibrated():
     row = out["results"].iloc[0]
     assert abs(row["z_std_train"] - 1) < 0.08
     assert row["test_ece"] < 0.03
+
+
+def test_features_have_no_lookahead():
+    from forecaster.features import all_features
+    df = _gbm(3000)
+    full = all_features(df)
+    cut = df.index[2000]
+    part = all_features(df[df.index < cut])
+    common = part.index[part.index <= cut]
+    a, b = full.loc[common].iloc[-300:], part.loc[common].iloc[-300:]
+    pd.testing.assert_frame_equal(a, b, check_exact=False, rtol=1e-9)
+    # availability time is after the bar closes
+    assert full.index[0] == df.index[0] + pd.Timedelta(minutes=1)
+
+
+def test_feature_model_not_adopted_on_random_walk():
+    from forecaster import residual
+    out = residual.run(_gbm(20000, seed=3), bt.Config("close", 60, "normal"))
+    assert not out["adopt"]

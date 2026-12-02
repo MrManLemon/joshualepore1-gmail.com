@@ -4,13 +4,16 @@ Calibrated `P(asset settles >= strike)` for Robinhood's 15-minute
 "Will [ASSET] be above $[STRIKE] at [TIME]?" contracts (BTC, ETH, XRP, Gold,
 WTI), plus a YES / NO / NO TRADE call after fees.
 
-**Status:** data layer, baseline model, calibration backtest and CLI are built.
-Technical features (section 3 of the spec) are not built yet.
+**Status:** data layer, baseline model, calibration backtest, CLI, a phone
+calculator (`mobile/index.html`) and the section 3 technical-feature test are
+built. **No technical feature set beat the baseline out of sample**, so the
+tool currently decides on the baseline alone (see "Technical features" below).
 
 ```bash
 pip install -r requirements.txt
 python -m forecaster fetch    --asset BTC --days 30     # cache 1m bars to data_cache/*.parquet
 python -m forecaster backtest --asset BTC --offline     # writes reports/baseline_BTC.{md,json}
+python -m forecaster features --asset BTC --offline     # writes reports/features_BTC.{md,json}
 python -m forecaster mismatch --asset BTC               # Coinbase vs Kraken gap vs 15-min move size
 python -m forecaster predict  --asset BTC --strike 59809.45 --expiry 12:45 --yes-price 54
 python -m forecaster predict  --asset GOLD --strike 3670 --expiry 12:45 --yes-price 50 --ref-price 3668.5
@@ -86,8 +89,43 @@ What the backtest shows:
 
 This selected configuration is **the benchmark that every later feature must beat**.
 
-## Not built yet / next
+## Technical features (section 3)
 
-- **Section 3 technical features** (VWAP distance, EMA slopes, RSI, ATR, Bollinger, momentum…). The spec I received was cut off partway through this section, so I stopped at the baseline. Each feature should go in as a residual model on top of the baseline and must beat it out of sample.
+`features.py` computes these on 1m, 5m and 15m bars:
+- VWAP distance (rolling 20 bars)
+- EMA 9 and 21 slopes, and the 9−21 spread
+- RSI(14)
+- ATR(14) relative to close-to-close volatility
+- Bollinger %B and bandwidth
+- Momentum over 1, 3, 5 and 15 bars
+
+Each value is divided by recent volatility so it means the same thing in calm and wild markets. A feature is only usable once its bar has closed, and a test checks that there is no lookahead.
+
+`residual.py` fits an L2-penalised logistic regression on top of the baseline's
+probability, with each feature entering as a one-off shift and as a drift that
+continues to expiry. The protocol:
+- **Train/test split:** the same as the baseline backtest.
+- **Feature set and penalty:** chosen on the last quarter of the training period. The test period is scored once.
+- **Error bars:** from resampling whole 15-minute windows.
+- **Adoption rule:** a feature model is used only if it beats both the baseline and a recalibration-only control, with a 95% interval below zero.
+
+Results (test log loss change versus the baseline, ×10⁻³; negative is better):
+
+| Asset | Chosen on validation | Change [95% CI] | At-the-money change | Adopted |
+|---|---|---|---|---|
+| BTC | rsi | −0.53 [−1.06, +0.02] | −0.90 [−2.07, +0.32] | no |
+| ETH | vwap | −0.49 [−1.32, +0.41] | −0.51 [−2.71, +1.64] | no |
+| XRP | all | −0.37 [−1.08, +0.47] | −1.17 [−2.78, +0.59] | no |
+| GOLD | atr | +1.01 [−0.14, +2.12] | +1.92 [−0.71, +4.57] | no |
+| WTI | bollinger | +0.39 [−0.59, +1.42] | +2.33 [−0.35, +4.93] | no |
+
+What this shows:
+- **Crypto: small and not significant.** Every feature group nudges log loss down by about 0.5×10⁻³ against a baseline of about 0.21. That's roughly 0.25%, much less than the fee on a contract. A few groups (VWAP, EMA, momentum on BTC) clear zero on their own. Choosing one of them after seeing the test results would be cherry-picking, and the group chosen in advance does not clear zero.
+- **The weights point to short-term mean reversion.** Price above its VWAP, or recent positive momentum, slightly lowers P(up). That is consistent with last-trade bounce against a 60-second settlement average. A cleaner next test is to feed the baseline a smoothed current price (for example, the average of the last minute) instead of adding indicators.
+- **Gold and oil: features make forecasts worse.**
+- **What would change the verdict:** more data. Re-run `fetch` then `features` regularly. `predict` uses a feature model automatically once a rerun adopts one.
+
+## Next
+- **Smoothed current price** (see above).
 - **Intraday volatility seasonality** (US open, CME session times). This is the most likely next improvement to the baseline itself.
 - **Real contract prices.** Log Robinhood YES/NO quotes over time; that's the only way to backtest actual edge and P&L, as opposed to calibration.

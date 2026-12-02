@@ -59,6 +59,16 @@ def cmd_backtest(a):
     print(bt.report_markdown(asset.name, out))
 
 
+def cmd_features(a):
+    from . import residual
+    asset = get_asset(a.asset)
+    df = get_bars(asset, "1m", a.days, refresh=not a.offline)
+    cfg, _, _ = _load_tail(asset.name)
+    out = residual.run(df, cfg)
+    residual.save(asset.name, cfg, out, REPORTS_DIR)
+    print(residual.report_markdown(asset.name, cfg, out))
+
+
 def cmd_mismatch(a):
     """Coinbase vs Kraken 1m closes, as a stand-in for 'single venue vs
     composite index' error, compared with the 15-minute move size."""
@@ -154,6 +164,23 @@ def cmd_predict(a):
         warnings.append("inside the 60s averaging window: observed part approximated by current price")
 
     p = prob_above(price, a.strike, max(tau, 0), s2, asset.settle_avg_seconds, tail=tail) if tau > 0 else float(price >= a.strike)
+    fp = REPORTS_DIR / f"features_{asset.name}.json"
+    if tau > 0 and fp.exists():
+        fj = json.loads(fp.read_text())
+        if fj.get("adopt"):
+            from . import residual
+            from .features import all_features
+            m = fj["model"]
+            feats = all_features(df)
+            feats = feats[feats.index <= now]
+            row = feats.iloc[[-1]].copy()
+            row["tau"], row["p_base"] = tau, p
+            X, _, _ = residual.design(row, m["cols"], np.array(m["mu"]), np.array(m["sd"]))
+            p_feat = float(residual.predict(X, np.array(m["w"]))[0])
+            cfg_note += f" + features[{fj['chosen']}] ({p:.3f} -> {p_feat:.3f})"
+            p = p_feat
+        else:
+            cfg_note += "; technical features tested, not adopted"
     d = decide(p, a.yes_price, a.no_price, a.fee_model, a.min_edge, blocked_reason=blocked)
 
     sd_bps = 1e4 * np.sqrt(s2 * max(tau, 0))
@@ -176,6 +203,9 @@ def main(argv=None):
     f = sub.add_parser("fetch"); f.add_argument("--asset", required=True); f.add_argument("--days", type=int, default=30)
     b = sub.add_parser("backtest"); b.add_argument("--asset", required=True); b.add_argument("--days", type=int, default=30)
     b.add_argument("--offline", action="store_true", help="use cached data only")
+    ff = sub.add_parser("features", help="test technical features against the baseline")
+    ff.add_argument("--asset", required=True); ff.add_argument("--days", type=int, default=30)
+    ff.add_argument("--offline", action="store_true")
     m = sub.add_parser("mismatch"); m.add_argument("--asset", required=True)
     p = sub.add_parser("predict")
     p.add_argument("--asset", required=True)
@@ -192,7 +222,7 @@ def main(argv=None):
     p.add_argument("--now", help="override 'now' (UTC ISO), for replay/testing")
     p.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    {"fetch": cmd_fetch, "backtest": cmd_backtest, "mismatch": cmd_mismatch, "predict": cmd_predict}[a.cmd](a)
+    {"fetch": cmd_fetch, "backtest": cmd_backtest, "features": cmd_features, "mismatch": cmd_mismatch, "predict": cmd_predict}[a.cmd](a)
 
 
 if __name__ == "__main__":
