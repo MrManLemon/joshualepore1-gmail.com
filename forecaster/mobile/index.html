@@ -71,6 +71,9 @@ input, select { font: 600 1.05rem var(--mono); font-variant-numeric: tabular-num
 .stat b { display: block; font: 600 1.05rem var(--mono); font-variant-numeric: tabular-nums }
 .pos { color: var(--yes) } .neg { color: var(--no) }
 
+.flip, .ind { margin: 0; font-size: .82rem; line-height: 1.45 }
+.flip { color: var(--fg) }
+.ind { color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px }
 .warns { display: flex; flex-direction: column; gap: 6px }
 .warn { background: var(--warn-soft); color: var(--warn); border-radius: 9px; padding: 8px 10px; font-size: .8rem; font-weight: 600 }
 
@@ -137,6 +140,8 @@ details .ticket { border: 0; padding: 12px 0 0 }
       <div class="stat"><span class="lbl">Distance to target</span><b id="dist">–</b></div>
       <div class="stat"><span class="lbl">1-sd move to expiry</span><b id="sdmove">–</b></div>
     </div>
+    <p class="flip" id="flip"></p>
+    <p class="ind" id="ind"></p>
   </section>
 
   <div class="warns" id="warns"></div>
@@ -189,6 +194,12 @@ const MODEL = {"BTC":{"nu":3.28,"scale":0.607,"vol":51.2,"volMed":53.2,"hl":"8h"
   "GOLD":{"nu":4.28,"scale":0.689,"vol":30.4,"volMed":30.8,"hl":"4h","kind":"futures","dp":1},
   "WTI":{"nu":4.26,"scale":0.674,"vol":47.2,"volMed":51.5,"hl":"8h","kind":"futures","dp":2}};
 const ASOF = "2026-12-02 17:30";
+// 30-day out-of-sample indicator test (VWAP, EMA 9/21, RSI, ATR, Bollinger, momentum on 1m/5m/15m)
+const IND = {BTC: "Indicators tested on 30 days of 1m/5m/15m data: none had a measurable edge (best, RSI, −0.53e-3 log loss, interval crosses zero). Baseline used.",
+  ETH: "Indicators tested on 30 days of 1m/5m/15m data: none had a measurable edge (best, VWAP, interval crosses zero). Baseline used.",
+  XRP: "Indicators tested on 30 days of 1m/5m/15m data: none had a measurable edge (all combined, interval crosses zero). Baseline used.",
+  GOLD: "Indicators tested on 30 days of 1m/5m/15m data: they made forecasts slightly worse. Baseline used.",
+  WTI: "Indicators tested on 30 days of 1m/5m/15m data: they made forecasts slightly worse. Baseline used."};
 const EXAMPLE = {BTC: {price: "59394", strike: "59438", yes: "40"}, ETH: {price: "", strike: "", yes: "50"},
   XRP: {price: "", strike: "", yes: "50"}, GOLD: {price: "", strike: "", yes: "50"}, WTI: {price: "", strike: "", yes: "50"}};
 const AVG = 60, YEAR = 365 * 24 * 3600;
@@ -288,6 +299,7 @@ function compute() {
   if (!ok || tau <= 0) {
     ver.dataset.act = ""; $("act").textContent = "—"; $("why").textContent = tau <= 0 ? "Set a future expiry" : "Enter price, target and YES price";
     $("prob").firstChild.nodeValue = "–"; for (const k of ["evy", "evn", "dist", "sdmove"]) $(k).textContent = "–";
+    $("flip").textContent = ""; $("ind").textContent = IND[asset];
     $("fill").style.width = "0"; $("mkt").style.left = "50%"; renderWarns(warns); return;
   }
   const tail = $("tails").value === "t" ? {kind: "t", nu: m.nu, scale: m.scale} : {kind: "normal"};
@@ -308,7 +320,15 @@ function compute() {
   const ey = $("evy"), en = $("evn"); ey.textContent = cents(evY); en.textContent = cents(evN);
   ey.className = evY >= 0 ? "pos" : "neg"; en.className = evN >= 0 ? "pos" : "neg";
   const bps = 1e4 * Math.log(price / strike), sdBps = 1e4 * (vol / 100) * Math.sqrt(Math.max(tau - 2 * AVG / 3, 1) / YEAR);
-  $("dist").textContent = `${(price - strike >= 0 ? "+" : "−")}${Math.abs(price - strike).toFixed(m.dp)} (${bps >= 0 ? "+" : "−"}${Math.abs(bps).toFixed(1)} bp)`;
+  const zs = bps / sdBps;
+  $("dist").textContent = `${zs >= 0 ? "+" : "−"}${Math.abs(zs).toFixed(2)} sd (${(price - strike >= 0 ? "+" : "−")}${Math.abs(price - strike).toFixed(m.dp)})`;
+  // what would flip it: YES price thresholds, and the price at which the model agrees with the market
+  const f = fee(yes, fm), yesMax = (p - f - thr) * 100, yesMin = (p + f + thr) * 100;
+  let lo = price * 0.8, hi = price * 1.2;
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (probAbove(mid, strike, tau, vol, tail) < yes) lo = mid; else hi = mid }
+  const be = (lo + hi) / 2;
+  $("flip").textContent = `Flips if: YES ask ≤ ${Math.max(0, yesMax).toFixed(0)}¢ (buy YES) or YES ≥ ${Math.min(100, yesMin).toFixed(0)}¢ (buy NO, NO ≈ 100 − YES). The model agrees with the market's ${yesC}¢ when the price is ${be.toFixed(m.dp)}.`;
+  $("ind").textContent = IND[asset];
   $("sdmove").textContent = `±${(price * sdBps / 1e4).toFixed(m.dp)} (${sdBps.toFixed(1)} bp)`;
   renderWarns(warns);
 }
